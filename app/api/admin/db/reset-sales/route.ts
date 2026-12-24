@@ -84,6 +84,7 @@ export async function POST() {
             "sale.order_shipped",
             "sale.order_completed",
             "sale.order_cancelled",
+            "sale.payment_reminder",
           ],
         },
       },

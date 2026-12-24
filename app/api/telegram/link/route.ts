@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { saveMemberLanguage } from "@/lib/bot-texts";
 
 const BOT_USERNAME = process.env.TELEGRAM_BOT_USERNAME ?? "";
 const CODE_TTL_MS  = 30 * 60 * 1000; // 30 minutes
@@ -41,7 +42,7 @@ export async function GET() {
 }
 
 /* ── POST — generate a one-time link code ───────────────────────────────── */
-export async function POST() {
+export async function POST(request: NextRequest) {
   try {
     const session = await auth();
     if (!session?.user?.email) {
@@ -65,6 +66,10 @@ export async function POST() {
       where: { id: member.id },
       data:  { telegramLinkCode: code, telegramLinkExpiry: expiry },
     });
+
+    // The bot will talk to them in the language they are using now
+    const { language } = await request.json().catch(() => ({})) as { language?: unknown };
+    await saveMemberLanguage(member, language);
 
     return NextResponse.json({
       code,

@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { can } from "@/lib/rbac";
 import { logActivity, actorFromSession, Actions } from "@/lib/activity-log";
-import { notifyMember, tg } from "@/lib/telegram";
+import { tellMember } from "@/lib/member-messages";
 
 // PATCH — staff approves/cancels/fulfils; member cancels own
 export async function PATCH(
@@ -97,7 +97,7 @@ export async function PATCH(
         holdShelf,
       },
     });
-    notifyMember(updated.member.id, tg.reservationReady(updated.member.name, updated.book.title, updated.expiresAt ?? null)).catch(() => {});
+    void tellMember(updated.member, { type: "reservationReady", book: updated.book.title, expires: updated.expiresAt });
     return NextResponse.json(updated);
   }
 
@@ -185,7 +185,7 @@ export async function PATCH(
         barcode:    updated.copy?.barcode,
       },
     });
-    notifyMember(updated.member.id, tg.checkout(updated.member.name, updated.book.title, dueDate)).catch(() => {});
+    void tellMember(updated.member, { type: "checkout", books: [updated.book.title], due: dueDate });
     return NextResponse.json(updated);
   }
 
@@ -230,7 +230,7 @@ export async function PATCH(
       detail:     { bookTitle: updated.book.title, wasReady },
     });
     if (status === "CANCELLED") {
-      notifyMember(updated.member.id, tg.reservationCancelled(updated.member.name, updated.book.title)).catch(() => {});
+      void tellMember(updated.member, { type: "reservationCancelled", book: updated.book.title });
     }
     return NextResponse.json(updated);
   }
@@ -252,7 +252,7 @@ export async function PATCH(
     detail:     { bookTitle: updated.book.title, status },
   });
   if (status === "APPROVED") {
-    notifyMember(updated.member.id, tg.reservationApproved(updated.member.name, updated.book.title)).catch(() => {});
+    void tellMember(updated.member, { type: "reservationApproved", book: updated.book.title });
   }
   return NextResponse.json(updated);
 }

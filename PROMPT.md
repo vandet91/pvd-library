@@ -301,6 +301,7 @@ if (!session || !can(session.user?.role, "LIBRARIAN"))
 | `lib/loan-renewal.ts` | `checkRenewal` / `applyRenewal` — the one renewal policy for desk and online |
 | `lib/circulation-rules.ts` | `resolveCirculationRule()` — most specific rule, else Settings |
 | `lib/calendar.ts` | Skips closed days: fines, and due dates of batch loans |
+| `lib/late-fines.ts` | The one late fine calculation |
 | `lib/themes.ts` | Staff UI theme list |
 | `lib/ics.ts` | Calendar (.ics) export of due dates |
 | `lib/telemetry.ts` | Opt-in version check-in |
@@ -372,6 +373,7 @@ Defaults come from `app/api/settings/route.ts`.
 | `BOOK_SALE_DELIVERY_ENABLED` | `true` |  |
 | `BOOK_SALE_PICKUP_ENABLED` | `true` |  |
 | `BOOK_SALE_RETURN_WINDOW_DAYS` | `7` |  |
+| `BOOK_SALE_UNPAID_HOURS` | `24` | Unpaid bank-transfer orders are cancelled after this many hours; `0` = never. Members with Telegram get one reminder when a quarter of the time is left |
 | `BOOK_SALE_CART_HOLD_MINUTES` | `60` | How long a cart reserves a copy |
 | `BOOK_SALE_BANK_NAME` | — |  |
 | `BOOK_SALE_ACCOUNT_NAME` | — |  |
@@ -604,7 +606,7 @@ GET,POST,DELETE    /api/admin/db/backup                           list, create, 
 POST               /api/admin/db/restore                          restore — overwrites data
 GET                /api/admin/db/export                           Excel export
 POST               /api/admin/db/reset-sales                      erase all sale data
-POST               /api/admin/fines/reset                         erase fines
+POST               /api/admin/fines/reset                         recalculate unpaid late fines
 POST               /api/admin/telemetry/test                      send a check-in now
 GET,POST           /api/admin/tools/fix-isbn                      repair ISBNs
 POST               /api/admin/tools/fix-language
@@ -715,6 +717,7 @@ Public book catalog:
 - Renewal: `lib/loan-renewal.ts`. Refused when overdue, in-library, lost, returned or at the limit. Online renewal (`MEMBER_SELF_RENEW`, off by default) also refuses restricted accounts and books someone is waiting for
 - Overdue detection runs on loan fetch (compares dueDate to now)
 - Fine auto-created on return: fine rate × open days late (closed days are skipped)
+- Late fines are only worked out in `lib/late-fines.ts`; returns, overdue reminders, the fine reset and the database cleanup all use it
 
 ---
 
@@ -783,7 +786,9 @@ await logActivity(actorFromSession(session), Actions.LOAN_CHECKOUT, {
 ## Notifications
 
 - `runAllNotifications()` in `lib/notifications.ts` sends the daily reminders by email and Telegram. It runs when `/api/cron/notifications` is called: by a scheduler with `CRON_SECRET`, or by an admin.
-- For one-off messages use `notifyMember(memberId, text)` or `notifyAdmin(text)` from `lib/telegram.ts`; ready-made texts are in `tg`.
+- Telegram messages to members go out in the member's language: use `tellMember(member, message)` from `lib/member-messages.ts` or `notifyOrder(member, order, message)` from `lib/order-messages.ts`. The texts are in `messages/*.json` under `telegram` and `telegramOrders`.
+- `lib/bot-texts.ts` remembers each member's language in the activity log (`member.language`), set when they link Telegram, place an order or use `/language` in the bot.
+- For staff alerts use `notifyAdmin(text)` from `lib/telegram.ts`; ready-made texts, in English, are in `tg`.
 
 ---
 

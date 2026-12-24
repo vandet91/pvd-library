@@ -5,6 +5,7 @@ import { can } from "@/lib/rbac";
 import { z } from "zod";
 import { logActivity, actorFromSession, Actions } from "@/lib/activity-log";
 import { notifyAdmin, tg } from "@/lib/telegram";
+import { BUYABLE_COPY, lockSales, nextOrderNumber } from "@/lib/sale-orders";
 
 const itemSchema = z.object({
   copyId:    z.string(),
@@ -23,13 +24,6 @@ const schema = z.object({
   staffNote:     z.string().optional(),
   taxRate:       z.number().min(0).max(100).default(0),
 });
-
-/** Auto-generates next order number like SO-2025-0042 */
-async function nextOrderNumber(): Promise<string> {
-  const year  = new Date().getFullYear();
-  const count = await prisma.saleOrder.count();
-  return `SO-${year}-${String(count + 1).padStart(4, "0")}`;
-}
 
 /**
  * POST /api/admin/sale/counter
@@ -58,22 +52,19 @@ export async function POST(request: NextRequest) {
     if (!member) return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
 
-  // Verify all copies are FOR_SALE
-  const copies = await prisma.bookCopy.findMany({
-    where: { id: { in: items.map((i) => i.copyId) } },
-    select: { id: true, status: true, bookId: true },
-  });
-  const notAvailable = copies.filter((c) => c.status !== "FOR_SALE");
-  if (notAvailable.length > 0)
-    return NextResponse.json({ error: `${notAvailable.length} item(s) are no longer available for sale` }, { status: 409 });
-
   const subtotal  = items.reduce((s, i) => s + i.unitPrice, 0);
   const taxAmount = taxRate > 0 ? subtotal * (taxRate / 100) : 0;
   const total     = subtotal + taxAmount;
-  const orderNumber = await nextOrderNumber();
   const now       = new Date();
 
   const order = await prisma.$transaction(async (tx) => {
+    await lockSales(tx);
+
+    // Every copy must still be for sale and not promised to an online buyer
+    const buyable = await tx.bookCopy.count({ where: { id: { in: items.map((i) => i.copyId) }, ...BUYABLE_COPY } });
+    if (buyable !== items.length) return null;
+
+    const orderNumber = await nextOrderNumber(tx);
     const created = await tx.saleOrder.create({
       data: {
         orderNumber,
@@ -133,6 +124,9 @@ export async function POST(request: NextRequest) {
 
     return created;
   });
+
+  if (!order)
+    return NextResponse.json({ code: "COPIES_TAKEN", error: "Some of these copies are no longer available, or an online buyer has ordered them. Remove them and try again." }, { status: 409 });
 
   await logActivity(actorFromSession(session), Actions.SALE_ORDER_CREATED, {
     entityType: "SaleOrder",

@@ -59,6 +59,7 @@ export const Actions = {
   MEMBER_SELF_REGISTER: "member.self_registered",
   MEMBER_APPROVED:      "member.approved",
   MEMBER_UPDATED:       "member.updated",
+  MEMBER_LANGUAGE:      "member.language",
   MEMBER_DEACTIVATED:   "member.deactivated",
   MEMBER_DELETED:       "member.deleted",
   MEMBER_PORTAL_SET:    "member.portal_set",
@@ -87,6 +88,7 @@ export const Actions = {
   SALE_ORDER_SHIPPED:   "sale.order_shipped",
   SALE_ORDER_COMPLETED: "sale.order_completed",
   SALE_ORDER_CANCELLED: "sale.order_cancelled",
+  SALE_PAYMENT_REMINDER: "sale.payment_reminder",
   SALE_RETURN_APPROVED: "sale.return_approved",
   SALE_REFUNDED:        "sale.refunded",
   // Loans

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { lateFine, LATE_FINE_INCLUDE } from "@/lib/late-fines";
 
 export async function POST(req: NextRequest) {
   const session = await auth();
@@ -58,30 +59,21 @@ export async function POST(req: NextRequest) {
 
   // ── 4. Create missing fines for OVERDUE take-home loans ─────────────────
   // IN_LIBRARY loans are same-day reads — they do not generate daily fines.
-  const fineRateSetting = await prisma.settings.findUnique({ where: { key: "FINE_PER_DAY" } });
-  const finePerDay = parseFloat(fineRateSetting?.value ?? "0.50");
-
   const overdueNoFine = await prisma.loan.findMany({
-    where: { status: "OVERDUE", loanType: "HOME", fines: { none: { type: "LATE_FEE" } } },
-    select: { id: true, memberId: true, dueDate: true },
+    where:   { status: "OVERDUE", loanType: "HOME", fines: { none: { type: "LATE_FEE" } } },
+    include: LATE_FINE_INCLUDE,
   });
-  let fineFixed = 0;
-  if (!dryRun && overdueNoFine.length > 0) {
-    for (const loan of overdueNoFine) {
-      const daysLate = Math.max(1, Math.ceil((now.getTime() - loan.dueDate.getTime()) / 86_400_000));
-      await prisma.fine.create({
-        data: {
-          loanId:   loan.id,
-          memberId: loan.memberId,
-          amount:   parseFloat((daysLate * finePerDay).toFixed(2)),
-          daysLate,
-          status: "UNPAID",
-        },
-      });
-      fineFixed++;
-    }
+  // The same sum as on return; nothing is due while fines are off or if the library was closed since
+  const finesDue: { loanId: string; memberId: string; amount: number; daysLate: number }[] = [];
+  for (const loan of overdueNoFine) {
+    const { daysLate, amount } = await lateFine(loan, now);
+    if (amount > 0) finesDue.push({ loanId: loan.id, memberId: loan.memberId, amount, daysLate });
   }
-  results.push({ label: "Fines created for overdue take-home loans", found: overdueNoFine.length, fixed: fineFixed });
+  let fineFixed = 0;
+  if (!dryRun && finesDue.length > 0) {
+    fineFixed = (await prisma.fine.createMany({ data: finesDue })).count;
+  }
+  results.push({ label: "Fines created for overdue take-home loans", found: finesDue.length, fixed: fineFixed });
 
   // Heal READY reservations whose copy isn't actually RESERVED
   const orphanReady = await prisma.reservation.findMany({

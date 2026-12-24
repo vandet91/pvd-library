@@ -32,6 +32,7 @@ const ACTION_COLORS: Record<string, { color: string; bg: string; labelKey: strin
   "member.self_registered":{ color: "text-teal-700",    bg: "bg-teal-50",    labelKey: "memberSelfRegistered" },
   "member.approved":       { color: "text-green-700",   bg: "bg-green-50",   labelKey: "memberApproved" },
   "member.updated":        { color: "text-blue-700",    bg: "bg-blue-50",    labelKey: "memberUpdated" },
+  "member.language":       { color: "text-blue-700",    bg: "bg-blue-50",    labelKey: "memberLanguage" },
   "member.deactivated":    { color: "text-amber-700",   bg: "bg-amber-50",   labelKey: "memberDeactivated" },
   "member.deleted":        { color: "text-red-700",     bg: "bg-red-50",     labelKey: "memberDeleted" },
   "member.portal_set":     { color: "text-violet-700",  bg: "bg-violet-50",  labelKey: "memberPortalSet" },

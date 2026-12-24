@@ -12,6 +12,7 @@
 
 import { PrismaClient } from "@prisma/client";
 import * as dotenv from "dotenv";
+import { lateFine, LATE_FINE_INCLUDE } from "@/lib/late-fines";
 
 dotenv.config();
 
@@ -127,58 +128,30 @@ async function main() {
   // ── 4. Auto-create fines for overdue loans ────────────────────────────────
   section("4. Fines for Overdue Loans");
 
-  // Fetch library settings for fine rate
-  const fineRateSetting = await prisma.settings.findUnique({
-    where: { key: "finePerDay" },
-  });
-  const finePerDay = parseFloat(fineRateSetting?.value ?? "0.25");
-
+  // Take-home loans only: in-library loans are same-day reads and have no daily fine
   const overdueWithNoFine = await prisma.loan.findMany({
-    where: {
-      status: "OVERDUE",
-      fines: { none: {} },
-    },
-    select: { id: true, memberId: true, dueDate: true },
+    where:   { status: "OVERDUE", loanType: "HOME", fines: { none: { type: "LATE_FEE" } } },
+    include: LATE_FINE_INCLUDE,
   });
+  // The same sum as on return; nothing is due while fines are off or if the library was closed since
+  const finesDue: { loanId: string; memberId: string; amount: number; daysLate: number }[] = [];
+  for (const loan of overdueWithNoFine) {
+    const { daysLate, amount } = await lateFine(loan, now);
+    if (amount > 0) finesDue.push({ loanId: loan.id, memberId: loan.memberId, amount, daysLate });
+  }
 
-  if (overdueWithNoFine.length === 0) {
-    console.log("  ✅  All overdue loans already have fines.");
+  if (finesDue.length === 0) {
+    console.log("  ✅  No fines to create.");
   } else {
-    console.log(
-      `  Found ${overdueWithNoFine.length} overdue loan(s) missing a fine ` +
-      `(rate: $${finePerDay}/day)`
-    );
+    console.log(`  Found ${finesDue.length} overdue loan(s) missing a fine`);
     if (!DRY_RUN) {
-      let created = 0;
-      for (const loan of overdueWithNoFine) {
-        const daysLate = Math.max(
-          1,
-          Math.ceil((now.getTime() - loan.dueDate.getTime()) / 86_400_000)
-        );
-        const amount = parseFloat((daysLate * finePerDay).toFixed(2));
-        await prisma.fine.create({
-          data: {
-            loanId:   loan.id,
-            memberId: loan.memberId,
-            amount,
-            daysLate,
-            status: "UNPAID",
-          },
-        });
-        created++;
-      }
-      console.log(`  ✅  Created ${created} fine(s)`);
-      totalFixed += created;
+      const { count } = await prisma.fine.createMany({ data: finesDue });
+      console.log(`  ✅  Created ${count} fine(s)`);
+      totalFixed += count;
     } else {
-      overdueWithNoFine.slice(0, 5).forEach((l) => {
-        const days = Math.ceil(
-          (now.getTime() - l.dueDate.getTime()) / 86_400_000
-        );
-        console.log(
-          `       Loan ${l.id.slice(-8)} — ${days}d overdue → ` +
-          `would create $${(days * finePerDay).toFixed(2)} fine`
-        );
-      });
+      finesDue.slice(0, 5).forEach((f) =>
+        console.log(`       Loan ${f.loanId.slice(-8)} — ${f.daysLate}d overdue → would create $${f.amount.toFixed(2)} fine`)
+      );
     }
   }
 

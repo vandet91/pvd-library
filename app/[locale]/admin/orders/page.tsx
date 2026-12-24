@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useEffect, useState, useCallback, useRef } from "react";
 import {
   ShoppingBag, Check, Truck, Package, X, RefreshCw,
@@ -8,6 +9,8 @@ import {
   BookOpen, DollarSign, Store, Search, Plus, Trash2,
   UserCheck, Tag, CreditCard, Banknote, ScanLine,
 } from "lucide-react";
+import { useConditionLabel, useOrderDate } from "@/components/shop/text";
+import { NOT_PAID_IN_TIME } from "@/lib/sale-orders";
 import { formatPrice } from "@/lib/price-format";
 import Image from "next/image";
 
@@ -22,7 +25,7 @@ interface Order {
   id: string; orderNumber: string; status: string; deliveryType: string;
   saleChannel: string;
   deliveryAddress: string | null; paymentMethod: string | null;
-  paymentProof: string | null; paymentRef: string | null;
+  paymentProof: string | null; paymentRef: string | null; paidAt: string | null;
   subtotal: number; taxAmount: number; shippingFee: number; total: number; currency: string;
   logisticsCompany: string | null; trackingNumber: string | null;
   expectedDelivery: string | null; memberNote: string | null; staffNote: string | null;
@@ -55,20 +58,6 @@ interface MemberHit {
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────
-const STATUS_LABEL: Record<string, string> = {
-  PENDING_PAYMENT:   "Pending Payment",
-  PAYMENT_SUBMITTED: "Payment Submitted",
-  PAYMENT_CONFIRMED: "Payment Confirmed",
-  PREPARING:         "Preparing",
-  READY_FOR_PICKUP:  "Ready for Pickup",
-  SHIPPED:           "Shipped",
-  DELIVERED:         "Delivered",
-  COMPLETED:         "Completed",
-  CANCELLED:         "Cancelled",
-  RETURN_REQUESTED:  "Return Requested",
-  RETURNED:          "Returned",
-  REFUNDED:          "Refunded",
-};
 const STATUS_COLOR: Record<string, string> = {
   PENDING_PAYMENT:   "bg-amber-50 text-amber-700 border-amber-200",
   PAYMENT_SUBMITTED: "bg-blue-50 text-blue-700 border-blue-200",
@@ -84,22 +73,14 @@ const STATUS_COLOR: Record<string, string> = {
   REFUNDED:          "bg-emerald-50 text-emerald-700 border-emerald-200",
 };
 
-const CONDITION_LABEL: Record<string, string> = {
-  NEW: "New", GOOD: "Good", FAIR: "Fair", POOR: "Poor", DAMAGED: "Damaged",
-};
-
 // Tab groups
-const TAB_GROUPS: { label: string; statuses: string[] }[] = [
-  { label: "All",            statuses: [] },
-  { label: "Needs Action",   statuses: ["PAYMENT_SUBMITTED", "RETURN_REQUESTED"] },
-  { label: "In Progress",    statuses: ["PAYMENT_CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "SHIPPED"] },
-  { label: "Completed",      statuses: ["COMPLETED", "DELIVERED"] },
-  { label: "Cancelled",      statuses: ["CANCELLED", "RETURNED", "REFUNDED"] },
+const TAB_GROUPS: { key: string; statuses: string[] }[] = [
+  { key: "tabAll", statuses: [] },
+  { key: "tabAction", statuses: ["PAYMENT_SUBMITTED", "RETURN_REQUESTED"] },
+  { key: "tabProgress", statuses: ["PAYMENT_CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "SHIPPED"] },
+  { key: "tabCompleted", statuses: ["COMPLETED", "DELIVERED"] },
+  { key: "tabCancelled", statuses: ["CANCELLED", "RETURNED", "REFUNDED"] },
 ];
-
-function fmt(d: string) {
-  return new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-}
 
 // Resolve effective unit price: copy-level price → book-level price → 0
 function effectivePrice(copy: ForSaleCopy, book: ForSaleBook) {
@@ -108,6 +89,22 @@ function effectivePrice(copy: ForSaleCopy, book: ForSaleBook) {
 
 // ── Main ───────────────────────────────────────────────────────────────────
 export default function AdminOrdersPage() {
+  const t              = useTranslations("staffOrders");
+  const day            = useOrderDate();
+  const conditionLabel = useConditionLabel();
+
+  const statusLabel = (status: string) => (t.has(`status_${status}`) ? t(`status_${status}`) : status);
+  const dateTime    = (d: string) => `${day(d, "short")}, ${new Date(d).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+  // The API names the problem with a `code`; anything else gets the general message
+  const errorText   = (data: Record<string, unknown>, fallback: string) => {
+    const key = `error_${String(data.code)}`;
+    return data.code && t.has(key) ? t(key, { title: String(data.title ?? ""), copy: Number(data.copy ?? 0) }) : t(fallback);
+  };
+  // Return requests are stored in the staff note with these fixed English words around the reason
+  const noteText    = (note: string) => {
+    const reason = note.match(/^Return request: ([\s\S]*)$/)?.[1];
+    return reason ? t("returnReason", { reason }) : note === "Member requested return" ? t("returnNoReason") : note;
+  };
   const [orders,       setOrders]       = useState<Order[]>([]);
   const [statusCounts, setStatusCounts] = useState<StatusCounts>({});
   const [total,        setTotal]        = useState(0);
@@ -252,9 +249,9 @@ export default function AdminOrdersPage() {
   // ── Process counter sale ─────────────────────────────────────────────────
   async function processCounterSale() {
     setCsError("");
-    if (csCart.length === 0) { setCsError("Add at least one book to the cart."); return; }
-    if (csCustType === "member" && !csMember) { setCsError("Select a member or switch to Walk-in."); return; }
-    if (csCustType === "walkin" && !csWalkName.trim()) { setCsError("Enter a customer name."); return; }
+    if (csCart.length === 0) { setCsError(t("needBook")); return; }
+    if (csCustType === "member" && !csMember) { setCsError(t("needMember")); return; }
+    if (csCustType === "walkin" && !csWalkName.trim()) { setCsError(t("needName")); return; }
 
     setCsProcessing(true);
     const res = await fetch("/api/admin/sale/counter", {
@@ -272,7 +269,7 @@ export default function AdminOrdersPage() {
     });
     const data = await res.json().catch(() => ({}));
     setCsProcessing(false);
-    if (!res.ok) { setCsError(data.error ?? "Failed to process sale."); return; }
+    if (!res.ok) { setCsError(errorText(data, "saleFailed")); return; }
     setShowCS(false);
     fetchOrders();
   }
@@ -285,8 +282,8 @@ export default function AdminOrdersPage() {
       headers: { "Content-Type": "application/json" },
       body:    JSON.stringify({ action, ...extra }),
     });
-    const data = await res.json();
-    if (!res.ok) { setActionError(data.error ?? "Action failed"); setActing(false); return; }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { setActionError(errorText(data, "actionFailed")); setActing(false); fetchOrders(); return; }
     setSelected(data);
     setActing(false);
     setShowShipForm(false); setShowCancel(false); setShowRefund(false);
@@ -302,7 +299,7 @@ export default function AdminOrdersPage() {
 
   // Customer display helper
   function customerName(o: Order) {
-    return o.memberRel?.name ?? o.walkInName ?? "Walk-in";
+    return o.memberRel?.name ?? o.walkInName ?? t("walkIn");
   }
 
   return (
@@ -315,19 +312,19 @@ export default function AdminOrdersPage() {
             <ShoppingBag className="w-5 h-5 text-violet-600" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-gray-900">Sale Orders</h1>
-            <p className="text-xs text-gray-400">Manage member book purchases</p>
+            <h1 className="text-xl font-bold text-gray-900">{t("title")}</h1>
+            <p className="text-xs text-gray-400">{t("subtitle")}</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={() => setShowCS(true)}
+            onClick={() => setShowCS(true)} aria-label={t("counterSale")}
             className="flex items-center gap-1.5 px-3.5 py-2 bg-violet-600 hover:bg-violet-700 text-white text-sm font-medium rounded-xl transition-colors shadow-sm"
           >
             <Store className="w-4 h-4" />
-            <span className="hidden sm:inline">Counter Sale</span>
+            <span className="hidden sm:inline">{t("counterSale")}</span>
           </button>
-          <button onClick={fetchOrders} className="p-2 rounded-lg hover:bg-gray-100 transition-colors">
+          <button onClick={fetchOrders} aria-label={t("refresh")} className="p-2 rounded-lg hover:bg-gray-100 transition-colors">
             <RefreshCw className={`w-4 h-4 text-gray-400 ${loading ? "animate-spin" : ""}`} />
           </button>
         </div>
@@ -336,10 +333,10 @@ export default function AdminOrdersPage() {
       {/* ── Status summary ──────────────────────────────────────────── */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
-          { label: "Needs Payment",  keys: ["PENDING_PAYMENT", "PAYMENT_SUBMITTED"], color: "amber",  icon: QrCode },
-          { label: "In Preparation", keys: ["PAYMENT_CONFIRMED", "PREPARING"],        color: "indigo", icon: Package },
-          { label: "In Transit",     keys: ["READY_FOR_PICKUP", "SHIPPED"],           color: "violet", icon: Truck },
-          { label: "Returns",        keys: ["RETURN_REQUESTED", "RETURNED"],           color: "orange", icon: RotateCcw },
+          { label: t("sumPayment"),  keys: ["PENDING_PAYMENT", "PAYMENT_SUBMITTED"], color: "amber",  icon: QrCode },
+          { label: t("sumPreparing"), keys: ["PAYMENT_CONFIRMED", "PREPARING"],        color: "indigo", icon: Package },
+          { label: t("sumTransit"),     keys: ["READY_FOR_PICKUP", "SHIPPED"],           color: "violet", icon: Truck },
+          { label: t("sumReturns"),        keys: ["RETURN_REQUESTED", "RETURNED"],           color: "orange", icon: RotateCcw },
         ].map(({ label, keys, color, icon: Icon }) => {
           const count = keys.reduce((a, k) => a + (statusCounts[k] ?? 0), 0);
           return (
@@ -364,7 +361,7 @@ export default function AdminOrdersPage() {
             const count = tabCount(tab);
             return (
               <button
-                key={tab.label}
+                key={tab.key}
                 onClick={() => { setActiveTab(i); setPage(1); }}
                 className={`flex items-center gap-1.5 px-4 py-3 text-sm font-medium whitespace-nowrap border-b-2 transition-colors ${
                   activeTab === i
@@ -372,7 +369,7 @@ export default function AdminOrdersPage() {
                     : "border-transparent text-gray-500 hover:text-gray-700"
                 }`}
               >
-                {tab.label}
+                {t(tab.key)}
                 {count > 0 && (
                   <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
                     activeTab === i ? "bg-violet-100 text-violet-700" : "bg-gray-100 text-gray-500"
@@ -386,22 +383,22 @@ export default function AdminOrdersPage() {
         {/* Table + Detail side-by-side */}
         <div className={`flex ${selected ? "divide-x divide-gray-100" : ""}`}>
           {/* Order list */}
-          <div className={selected ? "w-1/2 overflow-x-auto" : "w-full overflow-x-auto"}>
+          <div className={selected ? "hidden md:block md:w-1/2 overflow-x-auto" : "w-full overflow-x-auto"}>
             {loading ? (
               <div className="flex items-center justify-center py-16 gap-2 text-gray-400">
-                <Loader2 className="w-5 h-5 animate-spin" /> Loading…
+                <Loader2 className="w-5 h-5 animate-spin" /> {t("loading")}
               </div>
             ) : orders.length === 0 ? (
               <div className="py-16 text-center">
                 <ShoppingBag className="w-10 h-10 text-gray-300 mx-auto mb-2" />
-                <p className="text-sm text-gray-400">No orders in this category</p>
+                <p className="text-sm text-gray-400">{t("empty")}</p>
               </div>
             ) : (
               <table className="w-full text-sm">
                 <thead className="bg-gray-50 text-xs text-gray-500 uppercase tracking-wider">
                   <tr>
-                    {["Order", "Customer", "Items", "Total", "Status", "Date", ""].map((h) => (
-                      <th key={h} className="px-4 py-3 text-left">{h}</th>
+                    {["colOrder", "colCustomer", "colItems", "colTotal", "colStatus", "colDate", ""].map((h) => (
+                      <th key={h} className="px-4 py-3 text-left">{h && t(h)}</th>
                     ))}
                   </tr>
                 </thead>
@@ -415,28 +412,28 @@ export default function AdminOrdersPage() {
                         className={`cursor-pointer hover:bg-gray-50/80 transition-colors ${selected?.id === o.id ? "bg-violet-50/50" : ""}`}
                       >
                         <td className="px-4 py-3">
-                          <p className="font-mono text-xs font-semibold text-gray-900">{o.orderNumber}</p>
+                          <p className="font-mono text-xs font-semibold text-gray-900 whitespace-nowrap">{o.orderNumber}</p>
                           <div className="flex items-center gap-1 mt-0.5">
                             {isCounter
-                              ? <span className="text-[10px] text-violet-600 font-medium bg-violet-50 px-1.5 py-0.5 rounded-full">🏪 Counter</span>
-                              : <span className="text-[10px] text-gray-400">{o.deliveryType === "PICKUP" ? "📦 Pickup" : "🚚 Delivery"}</span>
+                              ? <span className="text-[10px] text-violet-600 font-medium bg-violet-50 px-1.5 py-0.5 rounded-full">🏪 {t("counterBadge")}</span>
+                              : <span className="text-[10px] text-gray-400">{o.deliveryType === "PICKUP" ? `📦 ${t("pickup")}` : `🚚 ${t("delivery")}`}</span>
                             }
                           </div>
                         </td>
                         <td className="px-4 py-3 max-w-[120px]">
                           <p className="text-xs font-medium text-gray-800 truncate">{customerName(o)}</p>
                           <p className="text-[10px] text-gray-400">
-                            {o.memberRel ? o.memberRel.memberId : (isCounter ? "Walk-in" : "—")}
+                            {o.memberRel ? o.memberRel.memberId : (isCounter ? t("walkIn") : "—")}
                           </p>
                         </td>
                         <td className="px-4 py-3 text-xs text-gray-600">{o.items.length}</td>
                         <td className="px-4 py-3 text-xs font-semibold text-gray-900">{formatPrice(o.total, o.currency)}</td>
                         <td className="px-4 py-3">
-                          <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${STATUS_COLOR[o.status] ?? "bg-gray-100 text-gray-600 border-gray-200"}`}>
-                            {STATUS_LABEL[o.status] ?? o.status}
+                          <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full border whitespace-nowrap ${STATUS_COLOR[o.status] ?? "bg-gray-100 text-gray-600 border-gray-200"}`}>
+                            {statusLabel(o.status)}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-xs text-gray-400 whitespace-nowrap">{fmt(o.createdAt)}</td>
+                        <td className="px-4 py-3 text-xs text-gray-400 whitespace-nowrap">{dateTime(o.createdAt)}</td>
                         <td className="px-4 py-3">
                           <ArrowRight className="w-3.5 h-3.5 text-gray-300" />
                         </td>
@@ -450,13 +447,13 @@ export default function AdminOrdersPage() {
             {/* Pagination */}
             {totalPages > 1 && (
               <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100">
-                <p className="text-xs text-gray-400">Page {page} of {totalPages}</p>
+                <p className="text-xs text-gray-400">{t("pageOf", { page, total: totalPages })}</p>
                 <div className="flex gap-1">
                   <button disabled={page === 1} onClick={() => setPage((p) => p - 1)} className="px-3 py-1.5 text-xs border border-gray-200 rounded-lg disabled:opacity-40 hover:bg-gray-50">
-                    <ChevronUp className="w-3.5 h-3.5 rotate-90 inline" /> Prev
+                    <ChevronUp className="w-3.5 h-3.5 rotate-90 inline" /> {t("prev")}
                   </button>
                   <button disabled={page === totalPages} onClick={() => setPage((p) => p + 1)} className="px-3 py-1.5 text-xs border border-gray-200 rounded-lg disabled:opacity-40 hover:bg-gray-50">
-                    Next <ChevronDown className="w-3.5 h-3.5 -rotate-90 inline" />
+                    {t("next")} <ChevronDown className="w-3.5 h-3.5 -rotate-90 inline" />
                   </button>
                 </div>
               </div>
@@ -465,20 +462,20 @@ export default function AdminOrdersPage() {
 
           {/* ── Order Detail Panel ─────────────────────────────────── */}
           {selected && (
-            <div className="w-1/2 p-5 overflow-y-auto max-h-[75vh] space-y-4">
+            <div className="w-full md:w-1/2 p-5 overflow-y-auto max-h-[75vh] space-y-4">
               <div className="flex items-start justify-between">
                 <div>
                   <div className="flex items-center gap-2">
                     <p className="font-mono font-bold text-gray-900">{selected.orderNumber}</p>
                     {selected.saleChannel === "COUNTER" && (
-                      <span className="text-[10px] font-medium bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full">Counter Sale</span>
+                      <span className="text-[10px] font-medium bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full">{t("counterSale")}</span>
                     )}
                   </div>
                   <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${STATUS_COLOR[selected.status] ?? ""}`}>
-                    {STATUS_LABEL[selected.status]}
+                    {statusLabel(selected.status)}
                   </span>
                 </div>
-                <button onClick={() => setSelected(null)} className="p-1.5 rounded-lg hover:bg-gray-100">
+                <button onClick={() => setSelected(null)} aria-label={t("close")} className="p-1.5 rounded-lg hover:bg-gray-100">
                   <X className="w-4 h-4 text-gray-400" />
                 </button>
               </div>
@@ -497,25 +494,28 @@ export default function AdminOrdersPage() {
                 ) : (
                   <>
                     <p className="font-semibold text-gray-900 flex items-center gap-1">
-                      🚶 {selected.walkInName ?? "Walk-in customer"}
-                      <span className="text-[10px] bg-violet-100 text-violet-600 px-1.5 py-0.5 rounded-full ml-1">Walk-in</span>
+                      🚶 {selected.walkInName ?? t("walkInCustomer")}
+                      <span className="text-[10px] bg-violet-100 text-violet-600 px-1.5 py-0.5 rounded-full ml-1">{t("walkIn")}</span>
                     </p>
                     {selected.walkInPhone && <p className="text-gray-500">📞 {selected.walkInPhone}</p>}
                   </>
                 )}
                 {selected.paymentMethod && (
                   <p className="text-gray-400 pt-0.5">
-                    Paid via {selected.paymentMethod === "cash" ? "💵 Cash"
-                      : selected.paymentMethod === "card_counter" ? "💳 Card"
-                      : selected.paymentMethod === "qr" ? "📱 QR"
-                      : selected.paymentMethod}
+                    {t("paymentBy", {
+                      method: selected.paymentMethod === "cash" ? `💵 ${t("methodCash")}`
+                        : selected.paymentMethod === "card_counter" ? `💳 ${t("methodCard")}`
+                        : selected.paymentMethod === "qr" ? `📱 ${t("methodQr")}`
+                        : selected.paymentMethod === "cash_on_pickup" ? `💵 ${t(selected.paidAt ? "methodPickup" : "methodPickupUnpaid")}`
+                        : selected.paymentMethod,
+                    })}
                   </p>
                 )}
               </div>
 
               {/* Items */}
               <div>
-                <p className="text-xs font-semibold text-gray-700 mb-2">Books ({selected.items.length})</p>
+                <p className="text-xs font-semibold text-gray-700 mb-2">{t("books", { count: selected.items.length })}</p>
                 <div className="space-y-2">
                   {selected.items.map((item) => (
                     <div key={item.id} className="flex items-center gap-2.5">
@@ -526,7 +526,7 @@ export default function AdminOrdersPage() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-xs font-medium text-gray-900 truncate">{item.book.title}</p>
-                        <p className="text-[10px] text-gray-400">Copy #{item.copy.copyNumber}{item.copy.barcode ? ` · ${item.copy.barcode}` : ""}</p>
+                        <p className="text-[10px] text-gray-400">{t("copyNumber", { number: item.copy.copyNumber })}{item.copy.barcode ? ` · ${item.copy.barcode}` : ""}</p>
                       </div>
                       <p className="text-xs font-bold text-gray-900">{formatPrice(item.unitPrice, item.currency)}</p>
                     </div>
@@ -534,13 +534,13 @@ export default function AdminOrdersPage() {
                 </div>
                 <div className="border-t border-gray-100 mt-2 pt-2 space-y-0.5 text-xs text-gray-600">
                   {selected.taxAmount > 0 && (
-                    <div className="flex justify-between"><span>Tax</span><span>{formatPrice(selected.taxAmount, selected.currency)}</span></div>
+                    <div className="flex justify-between"><span>{t("tax")}</span><span>{formatPrice(selected.taxAmount, selected.currency)}</span></div>
                   )}
                   {selected.shippingFee > 0 && (
-                    <div className="flex justify-between"><span>Shipping</span><span>{formatPrice(selected.shippingFee, selected.currency)}</span></div>
+                    <div className="flex justify-between"><span>{t("shipping")}</span><span>{formatPrice(selected.shippingFee, selected.currency)}</span></div>
                   )}
                   <div className="flex justify-between font-bold text-gray-900 border-t border-gray-100 pt-1">
-                    <span>Total</span>
+                    <span>{t("total")}</span>
                     <span>{formatPrice(selected.total, selected.currency)}</span>
                   </div>
                 </div>
@@ -550,7 +550,7 @@ export default function AdminOrdersPage() {
               {selected.saleChannel !== "COUNTER" && (
                 <div className="bg-gray-50 rounded-lg p-3 text-xs">
                   <p className="font-semibold text-gray-700 flex items-center gap-1 mb-1">
-                    {selected.deliveryType === "PICKUP" ? <><MapPin className="w-3 h-3" />Pickup</> : <><Truck className="w-3 h-3" />Delivery</>}
+                    {selected.deliveryType === "PICKUP" ? <><MapPin className="w-3 h-3" />{t("pickup")}</> : <><Truck className="w-3 h-3" />{t("delivery")}</>}
                   </p>
                   {selected.deliveryType === "PICKUP"
                     ? <p className="text-gray-600">{selected.branch?.name ?? "—"}</p>
@@ -561,9 +561,9 @@ export default function AdminOrdersPage() {
               {/* Payment proof */}
               {selected.paymentProof && (
                 <div>
-                  <p className="text-xs font-semibold text-gray-700 mb-1">Payment Proof</p>
-                  <Image src={selected.paymentProof} alt="Payment proof" width={200} height={160} className="rounded-lg border border-gray-200 object-contain" />
-                  {selected.paymentRef && <p className="text-[10px] text-gray-400 mt-1">Ref: {selected.paymentRef}</p>}
+                  <p className="text-xs font-semibold text-gray-700 mb-1">{t("proof")}</p>
+                  <Image src={selected.paymentProof} alt={t("proof")} width={200} height={160} className="rounded-lg border border-gray-200 object-contain" />
+                  {selected.paymentRef && <p className="text-[10px] text-gray-400 mt-1">{t("ref", { ref: selected.paymentRef })}</p>}
                 </div>
               )}
 
@@ -573,9 +573,18 @@ export default function AdminOrdersPage() {
                   📝 {selected.memberNote}
                 </div>
               )}
+              {selected.status === "CANCELLED" && selected.cancelReason && (
+                <div className="bg-red-50 rounded-lg p-3 text-xs text-red-800">
+                  {t("cancelledBecause", {
+                    reason: selected.cancelReason === NOT_PAID_IN_TIME ? t("notPaidInTime")
+                      : selected.cancelReason === "Cancelled by member" ? t("byMember")
+                      : selected.cancelReason,
+                  })}
+                </div>
+              )}
               {selected.staffNote && (
                 <div className="bg-blue-50 rounded-lg p-3 text-xs text-blue-800">
-                  🗒️ {selected.staffNote}
+                  🗒️ {noteText(selected.staffNote)}
                 </div>
               )}
 
@@ -584,7 +593,7 @@ export default function AdminOrdersPage() {
                 <div className="bg-violet-50 rounded-lg p-3 text-xs space-y-0.5">
                   <p className="font-medium text-violet-900">🚚 {selected.logisticsCompany}</p>
                   {selected.trackingNumber && <p className="text-violet-700 font-mono">{selected.trackingNumber}</p>}
-                  {selected.expectedDelivery && <p className="text-violet-600">Expected: {new Date(selected.expectedDelivery).toLocaleDateString()}</p>}
+                  {selected.expectedDelivery && <p className="text-violet-600">{t("expected", { date: day(selected.expectedDelivery) })}</p>}
                 </div>
               )}
 
@@ -600,50 +609,51 @@ export default function AdminOrdersPage() {
                 {selected.status === "PAYMENT_SUBMITTED" && (
                   <button onClick={() => act(selected.id, "confirm_payment")} disabled={acting}
                     className="w-full flex items-center justify-center gap-2 py-2.5 bg-green-600 text-white text-sm rounded-lg hover:bg-green-700 disabled:opacity-50 font-medium">
-                    {acting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Confirm Payment
+                    {acting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} {t("confirmPayment")}
                   </button>
                 )}
 
-                {selected.status === "PAYMENT_CONFIRMED" && (
+                {(selected.status === "PAYMENT_CONFIRMED" || (selected.status === "PENDING_PAYMENT" && selected.paymentMethod === "cash_on_pickup")) && (
                   <button onClick={() => act(selected.id, "prepare")} disabled={acting}
                     className="w-full flex items-center justify-center gap-2 py-2.5 bg-indigo-600 text-white text-sm rounded-lg hover:bg-indigo-700 disabled:opacity-50 font-medium">
-                    {acting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Package className="w-4 h-4" />} Mark as Preparing
+                    {acting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Package className="w-4 h-4" />} {t("markPreparing")}
                   </button>
                 )}
 
                 {selected.status === "PREPARING" && selected.deliveryType === "PICKUP" && (
                   <button onClick={() => act(selected.id, "ready_for_pickup")} disabled={acting}
                     className="w-full flex items-center justify-center gap-2 py-2.5 bg-purple-600 text-white text-sm rounded-lg hover:bg-purple-700 disabled:opacity-50 font-medium">
-                    {acting ? <Loader2 className="w-4 h-4 animate-spin" /> : <MapPin className="w-4 h-4" />} Ready for Pickup
+                    {acting ? <Loader2 className="w-4 h-4 animate-spin" /> : <MapPin className="w-4 h-4" />} {t("markReady")}
                   </button>
                 )}
 
                 {selected.status === "READY_FOR_PICKUP" && (
                   <button onClick={() => act(selected.id, "complete")} disabled={acting}
                     className="w-full flex items-center justify-center gap-2 py-2.5 bg-green-600 text-white text-sm rounded-lg hover:bg-green-700 disabled:opacity-50 font-medium">
-                    {acting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Mark Collected / Complete
+                    {acting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                    {selected.paymentMethod === "cash_on_pickup" && !selected.paidAt ? t("collectedPaid", { amount: formatPrice(selected.total, selected.currency) }) : t("markCollected")}
                   </button>
                 )}
 
                 {selected.status === "PREPARING" && selected.deliveryType === "DELIVERY" && !showShipForm && (
                   <button onClick={() => setShowShipForm(true)}
                     className="w-full flex items-center justify-center gap-2 py-2.5 bg-violet-600 text-white text-sm rounded-lg hover:bg-violet-700 font-medium">
-                    <Truck className="w-4 h-4" /> Mark as Shipped
+                    <Truck className="w-4 h-4" /> {t("markShipped")}
                   </button>
                 )}
 
                 {showShipForm && (
                   <div className="bg-violet-50 border border-violet-200 rounded-xl p-4 space-y-2">
-                    <p className="text-xs font-semibold text-violet-900">Shipment Details</p>
-                    <input value={shipCompany} onChange={(e) => setShipCompany(e.target.value)} placeholder="Logistics company *" className="w-full border border-violet-200 rounded-lg px-3 py-2 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-violet-500" />
-                    <input value={shipTracking} onChange={(e) => setShipTracking(e.target.value)} placeholder="Tracking number (optional)" className="w-full border border-violet-200 rounded-lg px-3 py-2 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-violet-500" />
-                    <input type="date" value={shipExpected} onChange={(e) => setShipExpected(e.target.value)} className="w-full border border-violet-200 rounded-lg px-3 py-2 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-violet-500" />
-                    <input value={staffNote} onChange={(e) => setStaffNote(e.target.value)} placeholder="Staff note (optional)" className="w-full border border-violet-200 rounded-lg px-3 py-2 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-violet-500" />
+                    <p className="text-xs font-semibold text-violet-900">{t("shipDetails")}</p>
+                    <input value={shipCompany} onChange={(e) => setShipCompany(e.target.value)} placeholder={t("shipCompany")} className="w-full border border-violet-200 rounded-lg px-3 py-2 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-violet-500" />
+                    <input value={shipTracking} onChange={(e) => setShipTracking(e.target.value)} placeholder={t("shipTracking")} className="w-full border border-violet-200 rounded-lg px-3 py-2 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-violet-500" />
+                    <input type="date" aria-label={t("shipDate")} title={t("shipDate")} value={shipExpected} onChange={(e) => setShipExpected(e.target.value)} className="w-full border border-violet-200 rounded-lg px-3 py-2 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-violet-500" />
+                    <input value={staffNote} onChange={(e) => setStaffNote(e.target.value)} placeholder={t("shipNote")} className="w-full border border-violet-200 rounded-lg px-3 py-2 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-violet-500" />
                     <div className="flex gap-2">
-                      <button onClick={() => setShowShipForm(false)} className="flex-1 py-2 text-xs text-gray-600 bg-white border border-gray-200 rounded-lg hover:bg-gray-50">Cancel</button>
+                      <button onClick={() => setShowShipForm(false)} className="flex-1 py-2 text-xs text-gray-600 bg-white border border-gray-200 rounded-lg hover:bg-gray-50">{t("cancel")}</button>
                       <button onClick={() => act(selected.id, "ship", { logisticsCompany: shipCompany, trackingNumber: shipTracking, expectedDelivery: shipExpected, staffNote })} disabled={acting}
                         className="flex-1 flex items-center justify-center gap-1.5 py-2 text-xs text-white bg-violet-600 rounded-lg hover:bg-violet-700 disabled:opacity-50 font-medium">
-                        {acting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Truck className="w-3.5 h-3.5" />} Ship
+                        {acting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Truck className="w-3.5 h-3.5" />} {t("ship")}
                       </button>
                     </div>
                   </div>
@@ -652,7 +662,7 @@ export default function AdminOrdersPage() {
                 {selected.status === "SHIPPED" && (
                   <button onClick={() => act(selected.id, "complete")} disabled={acting}
                     className="w-full flex items-center justify-center gap-2 py-2.5 bg-green-600 text-white text-sm rounded-lg hover:bg-green-700 disabled:opacity-50 font-medium">
-                    {acting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Mark Delivered / Complete
+                    {acting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} {t("markDelivered")}
                   </button>
                 )}
 
@@ -660,12 +670,16 @@ export default function AdminOrdersPage() {
                   <>
                     <button onClick={() => act(selected.id, "approve_return")} disabled={acting}
                       className="w-full flex items-center justify-center gap-2 py-2.5 bg-orange-600 text-white text-sm rounded-lg hover:bg-orange-700 disabled:opacity-50 font-medium">
-                      {acting ? <Loader2 className="w-4 h-4 animate-spin" /> : <RotateCcw className="w-4 h-4" />} Approve Return
+                      {acting ? <Loader2 className="w-4 h-4 animate-spin" /> : <RotateCcw className="w-4 h-4" />} {t("approveReturn")}
+                    </button>
+                    <button onClick={() => act(selected.id, "decline_return")} disabled={acting}
+                      className="w-full flex items-center justify-center gap-2 py-2 text-sm text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-50 font-medium">
+                      <X className="w-4 h-4" /> {t("declineReturn")}
                     </button>
                     {!showRefund && (
                       <button onClick={() => setShowRefund(true)}
                         className="w-full flex items-center justify-center gap-2 py-2.5 bg-emerald-600 text-white text-sm rounded-lg hover:bg-emerald-700 font-medium">
-                        <DollarSign className="w-4 h-4" /> Process Refund
+                        <DollarSign className="w-4 h-4" /> {t("processRefund")}
                       </button>
                     )}
                   </>
@@ -674,39 +688,39 @@ export default function AdminOrdersPage() {
                 {selected.status === "RETURNED" && !showRefund && (
                   <button onClick={() => setShowRefund(true)}
                     className="w-full flex items-center justify-center gap-2 py-2.5 bg-emerald-600 text-white text-sm rounded-lg hover:bg-emerald-700 font-medium">
-                    <DollarSign className="w-4 h-4" /> Process Refund
+                    <DollarSign className="w-4 h-4" /> {t("processRefund")}
                   </button>
                 )}
 
                 {showRefund && (
                   <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-2">
-                    <p className="text-xs font-semibold text-emerald-900">Refund Details</p>
-                    <textarea value={refundNote} onChange={(e) => setRefundNote(e.target.value)} rows={2} placeholder="Refund note — method, amount, reference…" className="w-full border border-emerald-200 rounded-lg px-3 py-2 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-none" />
+                    <p className="text-xs font-semibold text-emerald-900">{t("refundDetails")}</p>
+                    <textarea value={refundNote} onChange={(e) => setRefundNote(e.target.value)} rows={2} placeholder={t("refundHint")} className="w-full border border-emerald-200 rounded-lg px-3 py-2 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-none" />
                     <div className="flex gap-2">
-                      <button onClick={() => setShowRefund(false)} className="flex-1 py-2 text-xs text-gray-600 bg-white border border-gray-200 rounded-lg">Cancel</button>
+                      <button onClick={() => setShowRefund(false)} className="flex-1 py-2 text-xs text-gray-600 bg-white border border-gray-200 rounded-lg">{t("cancel")}</button>
                       <button onClick={() => act(selected.id, "refund", { refundNote })} disabled={acting}
                         className="flex-1 flex items-center justify-center gap-1.5 py-2 text-xs text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50 font-medium">
-                        {acting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} Confirm Refund
+                        {acting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} {t("confirmRefund")}
                       </button>
                     </div>
                   </div>
                 )}
 
-                {/* Cancel — available at any non-terminal state */}
-                {!["CANCELLED", "COMPLETED", "REFUNDED", "RETURNED"].includes(selected.status) && !showCancel && (
+                {/* Cancel — until the books are with the buyer; after that it is a return */}
+                {!["CANCELLED", "COMPLETED", "DELIVERED", "RETURN_REQUESTED", "REFUNDED", "RETURNED"].includes(selected.status) && !showCancel && (
                   <button onClick={() => setShowCancel(true)} className="w-full flex items-center justify-center gap-2 py-2 text-sm text-red-600 bg-red-50 rounded-lg hover:bg-red-100 font-medium">
-                    <X className="w-4 h-4" /> Cancel Order
+                    <X className="w-4 h-4" /> {t("cancelOrder")}
                   </button>
                 )}
 
                 {showCancel && (
                   <div className="bg-red-50 border border-red-200 rounded-xl p-4 space-y-2">
-                    <input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="Reason for cancellation *" className="w-full border border-red-200 rounded-lg px-3 py-2 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-red-500" />
+                    <input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder={t("cancelReason")} className="w-full border border-red-200 rounded-lg px-3 py-2 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-red-500" />
                     <div className="flex gap-2">
-                      <button onClick={() => setShowCancel(false)} className="flex-1 py-2 text-xs text-gray-600 bg-white border border-gray-200 rounded-lg">Back</button>
+                      <button onClick={() => setShowCancel(false)} className="flex-1 py-2 text-xs text-gray-600 bg-white border border-gray-200 rounded-lg">{t("back")}</button>
                       <button onClick={() => act(selected.id, "cancel", { cancelReason })} disabled={acting || !cancelReason.trim()}
                         className="flex-1 flex items-center justify-center gap-1.5 py-2 text-xs text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-50 font-medium">
-                        {acting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <X className="w-3.5 h-3.5" />} Confirm Cancel
+                        {acting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <X className="w-3.5 h-3.5" />} {t("confirmCancel")}
                       </button>
                     </div>
                   </div>
@@ -731,11 +745,11 @@ export default function AdminOrdersPage() {
                   <Store className="w-4 h-4 text-violet-600" />
                 </div>
                 <div>
-                  <h2 className="font-bold text-gray-900 text-base">Counter Sale</h2>
-                  <p className="text-[11px] text-gray-400">Process a walk-in purchase at the library counter</p>
+                  <h2 className="font-bold text-gray-900 text-base">{t("counterSale")}</h2>
+                  <p className="text-[11px] text-gray-400">{t("counterText")}</p>
                 </div>
               </div>
-              <button onClick={() => setShowCS(false)} className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors">
+              <button onClick={() => setShowCS(false)} aria-label={t("close")} className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors">
                 <X className="w-5 h-5 text-gray-400" />
               </button>
             </div>
@@ -755,11 +769,11 @@ export default function AdminOrdersPage() {
                       autoFocus
                       value={csQuery}
                       onChange={(e) => setCsQuery(e.target.value)}
-                      placeholder="Search books for sale — title, ISBN, author…"
+                      placeholder={t("searchBooks")}
                       className="flex-1 bg-transparent text-sm outline-none placeholder-gray-400"
                     />
                     {csQuery && (
-                      <button onClick={() => setCsQuery("")} className="text-gray-400 hover:text-gray-600">
+                      <button onClick={() => setCsQuery("")} aria-label={t("clearSearch")} className="text-gray-400 hover:text-gray-600">
                         <X className="w-3.5 h-3.5" />
                       </button>
                     )}
@@ -772,7 +786,7 @@ export default function AdminOrdersPage() {
                     <div className="text-center py-10">
                       <BookOpen className="w-8 h-8 text-gray-200 mx-auto mb-2" />
                       <p className="text-xs text-gray-400">
-                        {csQuery ? "No FOR_SALE books match your search." : "No books are currently marked for sale."}
+                        {csQuery ? t("noMatch") : t("noneForSale")}
                       </p>
                     </div>
                   )}
@@ -792,7 +806,7 @@ export default function AdminOrdersPage() {
                           </p>
                         </div>
                         <p className="text-[10px] text-violet-600 font-medium flex-shrink-0">
-                          {book.copies.length} copy{book.copies.length !== 1 ? " " : ""}
+                          {t("copies", { count: book.copies.length })}
                         </p>
                       </div>
                       {/* Copies */}
@@ -805,15 +819,15 @@ export default function AdminOrdersPage() {
                               className={`flex items-center gap-3 px-3 py-2 transition-colors ${inCart ? "bg-violet-50" : "hover:bg-gray-50/80"}`}>
                               <div className="flex-1 min-w-0">
                                 <span className="text-[11px] text-gray-700">
-                                  Copy #{copy.copyNumber}
+                                  {t("copyNumber", { number: copy.copyNumber })}
                                   {copy.barcode ? <span className="text-gray-400"> · {copy.barcode}</span> : null}
                                   <span className="ml-1.5 text-[10px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded-full">
-                                    {CONDITION_LABEL[copy.condition] ?? copy.condition}
+                                    {conditionLabel(copy.condition)}
                                   </span>
                                 </span>
                               </div>
                               <p className="text-xs font-bold text-gray-900 flex-shrink-0">
-                                {price > 0 ? formatPrice(price, csCurrency) : <span className="text-gray-400 font-normal">No price</span>}
+                                {price > 0 ? formatPrice(price, csCurrency) : <span className="text-gray-400 font-normal">{t("noPrice")}</span>}
                               </p>
                               <button
                                 onClick={() => addToCart(book, copy)}
@@ -825,7 +839,7 @@ export default function AdminOrdersPage() {
                                 }`}
                               >
                                 {inCart ? <Check className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
-                                {inCart ? "Added" : "Add"}
+                                {inCart ? t("added") : t("add")}
                               </button>
                             </div>
                           );
@@ -843,13 +857,13 @@ export default function AdminOrdersPage() {
                   {/* Cart */}
                   <div>
                     <p className="text-xs font-semibold text-gray-700 mb-2 flex items-center gap-1.5">
-                      <Tag className="w-3.5 h-3.5" /> Cart
+                      <Tag className="w-3.5 h-3.5" /> {t("cart")}
                       {csCart.length > 0 && <span className="bg-violet-600 text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center">{csCart.length}</span>}
                     </p>
                     {csCart.length === 0 ? (
                       <div className="border-2 border-dashed border-gray-200 rounded-xl py-6 text-center">
                         <ShoppingBag className="w-6 h-6 text-gray-300 mx-auto mb-1" />
-                        <p className="text-xs text-gray-400">Add books from the left panel</p>
+                        <p className="text-xs text-gray-400">{t("cartEmpty")}</p>
                       </div>
                     ) : (
                       <div className="border border-gray-100 rounded-xl overflow-hidden">
@@ -857,12 +871,12 @@ export default function AdminOrdersPage() {
                           <div key={item.copyId} className="flex items-center gap-2.5 px-3 py-2.5 border-b border-gray-50 last:border-0 hover:bg-gray-50/50">
                             <div className="flex-1 min-w-0">
                               <p className="text-xs font-medium text-gray-900 truncate">{item.bookTitle}</p>
-                              <p className="text-[10px] text-gray-400">Copy #{item.copyNumber}{item.barcode ? ` · ${item.barcode}` : ""}</p>
+                              <p className="text-[10px] text-gray-400">{t("copyNumber", { number: item.copyNumber })}{item.barcode ? ` · ${item.barcode}` : ""}</p>
                             </div>
                             <p className="text-xs font-bold text-gray-900 flex-shrink-0">
                               {formatPrice(item.unitPrice, item.currency)}
                             </p>
-                            <button onClick={() => removeFromCart(item.copyId)}
+                            <button onClick={() => removeFromCart(item.copyId)} aria-label={t("removeBook", { title: item.bookTitle })}
                               className="p-1 rounded hover:bg-red-50 text-gray-300 hover:text-red-500 transition-colors flex-shrink-0">
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -870,10 +884,10 @@ export default function AdminOrdersPage() {
                         ))}
                         {/* Totals */}
                         <div className="bg-gray-50 px-3 py-2.5 space-y-1 text-xs text-gray-600">
-                          <div className="flex justify-between"><span>Subtotal</span><span>{formatPrice(csSubtotal, csCurrency)}</span></div>
-                          {csTaxAmount > 0 && <div className="flex justify-between"><span>Tax ({csTaxRate}%)</span><span>{formatPrice(csTaxAmount, csCurrency)}</span></div>}
+                          <div className="flex justify-between"><span>{t("subtotal")}</span><span>{formatPrice(csSubtotal, csCurrency)}</span></div>
+                          {csTaxAmount > 0 && <div className="flex justify-between"><span>{t("taxRate", { rate: csTaxRate })}</span><span>{formatPrice(csTaxAmount, csCurrency)}</span></div>}
                           <div className="flex justify-between font-bold text-gray-900 border-t border-gray-200 pt-1">
-                            <span>Total</span><span>{formatPrice(csTotal, csCurrency)}</span>
+                            <span>{t("total")}</span><span>{formatPrice(csTotal, csCurrency)}</span>
                           </div>
                         </div>
                       </div>
@@ -883,7 +897,7 @@ export default function AdminOrdersPage() {
                   {/* Customer */}
                   <div>
                     <p className="text-xs font-semibold text-gray-700 mb-2 flex items-center gap-1.5">
-                      <UserCheck className="w-3.5 h-3.5" /> Customer
+                      <UserCheck className="w-3.5 h-3.5" /> {t("colCustomer")}
                     </p>
                     {/* Toggle */}
                     <div className="flex rounded-lg overflow-hidden border border-gray-200 text-xs mb-3">
@@ -891,13 +905,13 @@ export default function AdminOrdersPage() {
                         onClick={() => setCsCustType("walkin")}
                         className={`flex-1 py-2 font-medium transition-colors ${csCustType === "walkin" ? "bg-violet-600 text-white" : "text-gray-600 hover:bg-gray-50"}`}
                       >
-                        🚶 Walk-in
+                        🚶 {t("walkIn")}
                       </button>
                       <button
                         onClick={() => { setCsCustType("member"); setCsMember(null); }}
                         className={`flex-1 py-2 font-medium transition-colors ${csCustType === "member" ? "bg-violet-600 text-white" : "text-gray-600 hover:bg-gray-50"}`}
                       >
-                        👤 Member
+                        👤 {t("member")}
                       </button>
                     </div>
 
@@ -906,13 +920,13 @@ export default function AdminOrdersPage() {
                         <input
                           value={csWalkName}
                           onChange={(e) => setCsWalkName(e.target.value)}
-                          placeholder="Customer name *"
+                          placeholder={t("customerName")}
                           className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-violet-500"
                         />
                         <input
                           value={csWalkPhone}
                           onChange={(e) => setCsWalkPhone(e.target.value)}
-                          placeholder="Phone (optional)"
+                          placeholder={t("customerPhone")}
                           className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-violet-500"
                         />
                       </div>
@@ -927,7 +941,7 @@ export default function AdminOrdersPage() {
                               <p className="text-xs font-semibold text-gray-900 truncate">{csMember.name}</p>
                               <p className="text-[10px] text-gray-500">{csMember.memberId}{csMember.email ? ` · ${csMember.email}` : ""}</p>
                             </div>
-                            <button onClick={() => setCsMember(null)} className="p-1 rounded hover:bg-violet-200 text-violet-400">
+                            <button onClick={() => setCsMember(null)} aria-label={t("removeBook", { title: csMember.name })} className="p-1 rounded hover:bg-violet-200 text-violet-400">
                               <X className="w-3.5 h-3.5" />
                             </button>
                           </div>
@@ -940,7 +954,7 @@ export default function AdminOrdersPage() {
                               <input
                                 value={csMemberQ}
                                 onChange={(e) => setCsMemberQ(e.target.value)}
-                                placeholder="Search by name, email, member ID…"
+                                placeholder={t("searchMember")}
                                 className="flex-1 bg-transparent text-xs outline-none placeholder-gray-400"
                               />
                             </div>
@@ -971,12 +985,12 @@ export default function AdminOrdersPage() {
 
                   {/* Payment method */}
                   <div>
-                    <p className="text-xs font-semibold text-gray-700 mb-2">Payment Method</p>
+                    <p className="text-xs font-semibold text-gray-700 mb-2">{t("paymentMethod")}</p>
                     <div className="grid grid-cols-3 gap-2">
                       {([
-                        { v: "cash",         label: "Cash",  icon: Banknote },
-                        { v: "card_counter", label: "Card",  icon: CreditCard },
-                        { v: "qr",           label: "QR",    icon: ScanLine },
+                        { v: "cash",         label: t("methodCash"),  icon: Banknote },
+                        { v: "card_counter", label: t("methodCard"),  icon: CreditCard },
+                        { v: "qr",           label: t("methodQr"),    icon: ScanLine },
                       ] as { v: "cash" | "card_counter" | "qr"; label: string; icon: React.ElementType }[]).map(({ v, label, icon: Icon }) => (
                         <button key={v} onClick={() => setCsPayMethod(v)}
                           className={`flex flex-col items-center gap-1 py-2.5 rounded-xl border text-xs font-medium transition-colors ${
@@ -995,7 +1009,7 @@ export default function AdminOrdersPage() {
                   {/* Tax rate + Currency */}
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Tax Rate (%)</label>
+                      <label className="text-xs font-semibold text-gray-700 mb-1.5 block">{t("taxRateLabel")}</label>
                       <input
                         type="number" min={0} max={100} step={0.5}
                         value={csTaxRate}
@@ -1004,7 +1018,7 @@ export default function AdminOrdersPage() {
                       />
                     </div>
                     <div>
-                      <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Currency</label>
+                      <label className="text-xs font-semibold text-gray-700 mb-1.5 block">{t("currency")}</label>
                       <input
                         value={csCurrency}
                         onChange={(e) => setCsCurrency(e.target.value.toUpperCase())}
@@ -1016,12 +1030,12 @@ export default function AdminOrdersPage() {
 
                   {/* Staff note */}
                   <div>
-                    <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Staff Note (optional)</label>
+                    <label className="text-xs font-semibold text-gray-700 mb-1.5 block">{t("staffNote")}</label>
                     <textarea
                       value={csNote}
                       onChange={(e) => setCsNote(e.target.value)}
                       rows={2}
-                      placeholder="Internal note for this sale…"
+                      placeholder={t("staffNoteHint")}
                       className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs resize-none focus:outline-none focus:ring-2 focus:ring-violet-500"
                     />
                   </div>
@@ -1041,8 +1055,8 @@ export default function AdminOrdersPage() {
                     className="w-full flex items-center justify-center gap-2 py-3 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-sm font-semibold rounded-xl transition-colors shadow-sm"
                   >
                     {csProcessing
-                      ? <><Loader2 className="w-4 h-4 animate-spin" /> Processing…</>
-                      : <><Check className="w-4 h-4" /> Process Sale · {formatPrice(csTotal, csCurrency)}</>
+                      ? <><Loader2 className="w-4 h-4 animate-spin" /> {t("processing")}</>
+                      : <><Check className="w-4 h-4" /> {t("processSale", { amount: formatPrice(csTotal, csCurrency) })}</>
                     }
                   </button>
                 </div>

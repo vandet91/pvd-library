@@ -35,7 +35,7 @@ export async function POST(
   });
   if (!order) return NextResponse.json({ error: "Order not found" }, { status: 404 });
   if (order.status !== "PENDING_PAYMENT") {
-    return NextResponse.json({ error: "Payment proof can only be uploaded for orders pending payment" }, { status: 400 });
+    return NextResponse.json({ code: "NOT_PENDING", error: "Payment proof can only be uploaded for orders pending payment" }, { status: 400 });
   }
 
   const formData = await request.formData().catch(() => null);

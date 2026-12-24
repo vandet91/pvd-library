@@ -5,7 +5,7 @@ import { z } from "zod";
 import { addDays } from "date-fns";
 import { can } from "@/lib/rbac";
 import { logActivity, actorFromSession, Actions } from "@/lib/activity-log";
-import { notifyMember, tg } from "@/lib/telegram";
+import { tellMember } from "@/lib/member-messages";
 import { checkRenewal } from "@/lib/loan-renewal";
 
 const loanSchema = z.object({
@@ -268,7 +268,7 @@ export async function POST(request: NextRequest) {
     },
   });
 
-  notifyMember(loan.memberId, tg.checkout(loan.member.name, loan.book.title, loan.dueDate)).catch(() => {});
+  void tellMember(loan.member, { type: "checkout", books: [loan.book.title], due: loan.dueDate });
 
   return NextResponse.json(loan, { status: 201 });
 }

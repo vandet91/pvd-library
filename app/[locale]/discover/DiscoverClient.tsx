@@ -10,7 +10,7 @@ import { useSession } from "next-auth/react";
 import {
   Search, BookOpen, BookMarked, ChevronLeft, ChevronRight,
   ShoppingCart, CheckCircle, X, PlusCircle, Send, Loader2,
-  ShoppingBag, ArrowRight, Share2, Clock, Ban,
+  ShoppingBag, Share2, Clock, Ban,
 } from "lucide-react";
 import MemberHeader from "@/components/shared/MemberHeader";
 import Pagination from "@/components/shared/Pagination";
@@ -19,6 +19,7 @@ import SimilarBooks from "@/components/SimilarBooks";
 import { StarDisplay, StarInput } from "@/components/shared/StarRating";
 import type { BookCoverStyle, BookCoverFrame } from "@/components/BookCover";
 import BookCard, { AvailabilityLabel, CoverFrame, RatingLabel } from "@/components/discover/BookCard";
+import StorePanel, { useStorePreview } from "@/components/shop/StorePanel";
 import { shortCategoryLabel } from "@/lib/category-label";
 import { getOpacTheme } from "@/lib/opac-theme";
 import { useLibraryName } from "@/context/library-name";
@@ -163,6 +164,7 @@ export default function DiscoverClient({
   const [aiEnabled,         setAiEnabled]          = useState(initialAiEnabled);
   const [theme,             setTheme]              = useState(getOpacTheme(opacTheme));
   const [saleEnabled,       setSaleEnabled]        = useState(initialSaleEnabled);
+  const storePreview = useStorePreview(saleEnabled);
   const [debouncedQuery,    setDebouncedQuery]     = useState(initialQuery);
   const [page,              setPage]               = useState(1);
   const [pages,             setPages]              = useState(1);
@@ -460,20 +462,20 @@ export default function DiscoverClient({
 
             <span className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white ${theme.navActiveTab} cursor-default`}>
               <BookOpen className={`w-3.5 h-3.5 ${theme.navBrandIcon}`} />
-              <span className="hidden sm:inline">{t("discover")}</span>
+              <span className="hidden lg:inline">{t("discover")}</span>
             </span>
 
-            <Link href={`/${locale}/ebooks`}
+            <Link aria-label={t("eLibrary")} href={`/${locale}/ebooks`}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-white/60 hover:text-white hover:bg-white/10 transition-colors">
               <BookMarked className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{t("eLibrary")}</span>
+              <span className="hidden lg:inline">{t("eLibrary")}</span>
             </Link>
 
             {saleEnabled && (
-              <Link href={`/${locale}/shop`}
+              <Link aria-label={t("shop")} href={`/${locale}/shop`}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-white/60 hover:text-white hover:bg-white/10 transition-colors">
                 <ShoppingBag className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{t("shop")}</span>
+                <span className="hidden lg:inline">{t("shop")}</span>
               </Link>
             )}
           </div>
@@ -542,70 +544,9 @@ export default function DiscoverClient({
                 )}
               </div>
 
-              {/* Hero right panel — bookstore card or decorative SVG (value known from SSR) */}
+              {/* Beside the search: the bookstore when it is open, otherwise popular covers */}
               {saleEnabled ? (
-                <Link
-                  href={`/${locale}/shop`}
-                  className="hidden xl:block flex-shrink-0 select-none group"
-                  style={{ width: 270 }}
-                >
-                  <div className="rounded-2xl overflow-hidden shadow-2xl border border-white/10 group-hover:-translate-y-1.5 group-hover:shadow-[0_24px_64px_rgba(0,0,0,0.55)] transition-all duration-300">
-
-                    {/* Dark navy header */}
-                    <div className="flex items-center justify-between px-4 py-2.5" style={{ background: "#16142e" }}>
-                      <div className="flex items-center gap-2">
-                        <div className="w-6 h-6 rounded-md flex items-center justify-center" style={{ background: "rgba(255,255,255,0.12)" }}>
-                          <BookOpen className="w-3.5 h-3.5 text-white" />
-                        </div>
-                        <span className="font-black text-white text-sm tracking-tight">BOOK</span>
-                        <span className="text-white/40 font-light text-sm tracking-[0.18em]">store</span>
-                      </div>
-                      <span className="text-white/35 text-[11px]">{t("browseAndBuy")}</span>
-                    </div>
-
-                    {/* Warm cream bookshelf */}
-                    <div className="px-3 pt-4 pb-0" style={{ background: "#f5ead5" }}>
-                      <div className="flex items-end gap-[3px]">
-                        {[
-                          { w: 14, h: 52, c: "#8b5e3c" }, { w: 13, h: 44, c: "#5c3d2e" },
-                          { w: 16, h: 58, c: "#3b4a6b" }, { w: 13, h: 48, c: "#7a5c3b" },
-                          { w: 17, h: 62, c: "#c4a882" }, { w: 12, h: 42, c: "#4a3728" },
-                          { w: 14, h: 56, c: "#2d3f5c" }, { w: 16, h: 47, c: "#9b7c55" },
-                          { w: 13, h: 60, c: "#3d2b1e" }, { w: 12, h: 45, c: "#8a7065" },
-                          { w: 15, h: 53, c: "#1e3a5f" }, { w: 13, h: 50, c: "#7c6550" },
-                          { w: 16, h: 57, c: "#c8b89a" }, { w: 12, h: 41, c: "#5c4535" },
-                        ].map((book, i) => (
-                          <div key={i} className="rounded-t-[2px] flex-shrink-0"
-                            style={{ width: book.w, height: book.h, backgroundColor: book.c }} />
-                        ))}
-                        {/* Plant + stacked books */}
-                        <div className="ml-2 flex-shrink-0 flex flex-col items-center">
-                          <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
-                            <ellipse cx="10" cy="14" rx="7" ry="5" fill="#4ade80" transform="rotate(-25 10 14)" />
-                            <ellipse cx="18" cy="12" rx="7" ry="5" fill="#22c55e" transform="rotate(20 18 12)" />
-                            <ellipse cx="14" cy="16" rx="5" ry="3.5" fill="#16a34a" />
-                            <rect x="12" y="19" width="4" height="7" rx="2" fill="#78350f" />
-                            <rect x="8" y="25" width="12" height="2.5" rx="1.25" fill="#92400e" />
-                          </svg>
-                          <div className="w-10 h-2.5 rounded-sm mb-0.5" style={{ backgroundColor: "#8b5e3c" }} />
-                          <div className="w-9 h-2.5 rounded-sm" style={{ backgroundColor: "#c4a882" }} />
-                        </div>
-                      </div>
-                      {/* Wooden shelf board */}
-                      <div className="h-3 w-full rounded-sm" style={{ background: "#9b6b3e", boxShadow: "0 2px 6px rgba(0,0,0,0.25)" }} />
-                    </div>
-
-                    {/* Cream CTA footer */}
-                    <div className="flex items-center justify-between px-4 py-2.5" style={{ background: "#f5ead5" }}>
-                      <span className="text-xs font-medium" style={{ color: "#5c4535" }}>{t("booksForPurchase")}</span>
-                      <span className="flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-bold text-gray-900 group-hover:gap-1.5 transition-all"
-                        style={{ background: "#f5b731" }}>
-                        {t("visitStore")} <ArrowRight className="w-3 h-3" />
-                      </span>
-                    </div>
-
-                  </div>
-                </Link>
+                <StorePanel variant="hero" preview={storePreview} opacTheme={opacTheme} coverStyle={coverStyle} />
               ) : displayBooks.length === 3 ? (
                 /* The library's three most borrowed books, standing on the edge of the page */
                 <div className="hidden lg:flex flex-shrink-0 self-end items-end animate-fade-in pr-2" aria-hidden>
@@ -712,68 +653,10 @@ export default function DiscoverClient({
           </section>
         )}
 
-        {/* ── Bookstore Banner (hidden on xl — shown in hero right panel there) ── */}
+        {/* ── Bookstore, on screens too small for the panel beside the search ── */}
         {showSections && saleEnabled && (
-          <section className={`${cx} pt-12 w-full xl:hidden`}>
-            <Link href={`/${locale}/shop`} className="block group">
-              <div className="rounded-2xl overflow-hidden shadow-md hover:shadow-xl group-hover:-translate-y-0.5 transition-all duration-300 cursor-pointer">
-
-                {/* Dark navy header */}
-                <div className="flex items-center justify-between px-5 py-3" style={{ background: "#16142e" }}>
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: "rgba(255,255,255,0.12)" }}>
-                      <BookOpen className="w-4 h-4 text-white" />
-                    </div>
-                    <span className="font-black text-white text-base tracking-tight">BOOK</span>
-                    <span className="text-white/40 font-light text-base tracking-[0.18em]">store</span>
-                  </div>
-                  <span className="text-white/35 text-xs">{t("browseAndBuy")}</span>
-                </div>
-
-                {/* Warm cream bookshelf */}
-                <div className="px-4 pt-5 pb-0" style={{ background: "#f5ead5" }}>
-                  <div className="flex items-end gap-[3px]">
-                    {[
-                      { w: 15, h: 54, c: "#8b5e3c" }, { w: 13, h: 46, c: "#5c3d2e" },
-                      { w: 17, h: 60, c: "#3b4a6b" }, { w: 14, h: 50, c: "#7a5c3b" },
-                      { w: 18, h: 65, c: "#c4a882" }, { w: 13, h: 44, c: "#4a3728" },
-                      { w: 15, h: 58, c: "#2d3f5c" }, { w: 17, h: 49, c: "#9b7c55" },
-                      { w: 14, h: 62, c: "#3d2b1e" }, { w: 13, h: 47, c: "#8a7065" },
-                      { w: 16, h: 55, c: "#1e3a5f" }, { w: 14, h: 52, c: "#7c6550" },
-                      { w: 17, h: 59, c: "#c8b89a" }, { w: 13, h: 43, c: "#5c4535" },
-                      { w: 15, h: 56, c: "#3b5c8a" }, { w: 14, h: 48, c: "#6b4c35" },
-                    ].map((book, i) => (
-                      <div key={i} className="rounded-t-[2px] flex-shrink-0"
-                        style={{ width: book.w, height: book.h, backgroundColor: book.c }} />
-                    ))}
-                    {/* Plant + stacked books */}
-                    <div className="ml-auto flex-shrink-0 flex flex-col items-center">
-                      <svg width="34" height="34" viewBox="0 0 28 28" fill="none">
-                        <ellipse cx="10" cy="14" rx="7" ry="5" fill="#4ade80" transform="rotate(-25 10 14)" />
-                        <ellipse cx="18" cy="12" rx="7" ry="5" fill="#22c55e" transform="rotate(20 18 12)" />
-                        <ellipse cx="14" cy="16" rx="5" ry="3.5" fill="#16a34a" />
-                        <rect x="12" y="19" width="4" height="7" rx="2" fill="#78350f" />
-                        <rect x="8" y="25" width="12" height="2.5" rx="1.25" fill="#92400e" />
-                      </svg>
-                      <div className="w-12 h-3 rounded-sm mb-0.5" style={{ backgroundColor: "#8b5e3c" }} />
-                      <div className="w-10 h-3 rounded-sm" style={{ backgroundColor: "#c4a882" }} />
-                    </div>
-                  </div>
-                  {/* Wooden shelf board */}
-                  <div className="h-3.5 w-full rounded-sm" style={{ background: "#9b6b3e", boxShadow: "0 2px 8px rgba(0,0,0,0.28)" }} />
-                </div>
-
-                {/* Cream CTA footer */}
-                <div className="flex items-center justify-between px-5 py-3" style={{ background: "#f5ead5" }}>
-                  <span className="text-sm font-medium" style={{ color: "#5c4535" }}>{t("booksAvailableForPurchase")}</span>
-                  <span className="flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold text-gray-900 group-hover:gap-2 transition-all"
-                    style={{ background: "#f5b731" }}>
-                    {t("visitStore")} <ArrowRight className="w-3.5 h-3.5" />
-                  </span>
-                </div>
-
-              </div>
-            </Link>
+          <section className={`${cx} pt-12 w-full lg:hidden`}>
+            <StorePanel variant="banner" preview={storePreview} opacTheme={opacTheme} coverStyle={coverStyle} />
           </section>
         )}
 

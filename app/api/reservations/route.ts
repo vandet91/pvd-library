@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { can } from "@/lib/rbac";
 import { logActivity, actorFromSession, Actions } from "@/lib/activity-log";
-import { notifyMember, tg } from "@/lib/telegram";
+import { tellMember } from "@/lib/member-messages";
 import { resolveCirculationRule } from "@/lib/circulation-rules";
 
 // GET — list reservations
@@ -229,7 +229,7 @@ export async function POST(request: NextRequest) {
       entityName: member.name,
       detail:     { bookId, bookTitle: targetBook.title, queuePosition: availability.nextPosition },
     });
-    notifyMember(member.id, tg.reservationCreated(member.name, targetBook.title, availability.nextPosition)).catch(() => {});
+    void tellMember(member, { type: "reservationCreated", book: targetBook.title, position: availability.nextPosition });
 
     // Tell the member their position so they know how long they'll likely wait.
     // `availability.nextPosition` was computed BEFORE this insert, so it's correct

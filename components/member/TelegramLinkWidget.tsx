@@ -1,8 +1,10 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import QRCode from "react-qr-code";
 import { Send, CheckCircle2, Link2, Unlink, Loader2, Copy, Check } from "lucide-react";
+import { formatOrderDate } from "@/lib/order-date";
 
 interface LinkStatus {
   linked:      boolean;
@@ -19,6 +21,8 @@ interface LinkCode {
 }
 
 export default function TelegramLinkWidget() {
+  const t      = useTranslations("telegramLink");
+  const locale = useLocale();
   const [status,   setStatus]   = useState<LinkStatus | null>(null);
   const [code,     setCode]     = useState<LinkCode | null>(null);
   const [loading,  setLoading]  = useState(true);
@@ -34,16 +38,13 @@ export default function TelegramLinkWidget() {
     try {
       const res  = await fetch("/api/telegram/link");
       if (!res.ok) {
-        const body = await res.json().catch(() => ({})) as { error?: string };
-        if (res.status === 404) { setLoading(false); return; }
-        setError(body.error ?? "Failed to load Telegram status.");
-        setLoading(false);
+        if (res.status !== 404) setError(t("loadFailed"));
         return;
       }
       const data = await res.json() as LinkStatus;
       setStatus(data);
     } catch {
-      setError("Could not reach the server. Please refresh the page.");
+      setError(t("loadFailed"));
     } finally {
       setLoading(false);
     }
@@ -53,30 +54,33 @@ export default function TelegramLinkWidget() {
     setWorking(true);
     setError("");
     try {
-      const res  = await fetch("/api/telegram/link", { method: "POST" });
-      const data = await res.json();
+      const res  = await fetch("/api/telegram/link", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ language: locale }),
+      });
       if (!res.ok) {
-        setError(data.error ?? "Failed to generate code. Please try again.");
+        setError(t(res.status === 403 ? "unavailable" : res.status === 404 ? "noMember" : "codeFailed"));
         return;
       }
-      setCode(data as LinkCode);
+      setCode(await res.json() as LinkCode);
     } catch {
-      setError("Failed to generate code. Please try again.");
+      setError(t("codeFailed"));
     } finally {
       setWorking(false);
     }
   }
 
   async function unlink() {
-    if (!confirm("Unlink your Telegram account? You will stop receiving Telegram notifications.")) return;
+    if (!confirm(t("unlinkConfirm"))) return;
     setWorking(true);
     setError("");
     try {
-      await fetch("/api/telegram/link", { method: "DELETE" });
+      const res = await fetch("/api/telegram/link", { method: "DELETE" });
+      if (!res.ok) { setError(t("unlinkFailed")); return; }
       setStatus((s) => s ? { ...s, linked: false, linkedAt: null } : s);
       setCode(null);
     } catch {
-      setError("Failed to unlink. Please try again.");
+      setError(t("unlinkFailed"));
     } finally {
       setWorking(false);
     }
@@ -98,7 +102,7 @@ export default function TelegramLinkWidget() {
     return (
       <div className="flex items-center gap-2 text-sm text-gray-400 py-2">
         <Loader2 className="w-4 h-4 animate-spin" />
-        Loading Telegram status...
+        {t("loading")}
       </div>
     );
   }
@@ -107,7 +111,7 @@ export default function TelegramLinkWidget() {
   if (status && !status.enabled && !status.linked) {
     return (
       <p className="text-xs text-gray-400 py-2">
-        Telegram linking is not available at this time.
+        {t("unavailable")}
       </p>
     );
   }
@@ -120,14 +124,14 @@ export default function TelegramLinkWidget() {
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />
             <div>
-              <p className="text-sm font-semibold text-emerald-800">Telegram linked</p>
+              <p className="text-sm font-semibold text-emerald-800">{t("linked")}</p>
               {status.linkedAt && (
                 <p className="text-xs text-emerald-600 mt-0.5">
-                  Linked on {new Date(status.linkedAt).toLocaleDateString()}
+                  {t("linkedOn", { date: formatOrderDate(status.linkedAt, locale) })}
                 </p>
               )}
               <p className="text-xs text-emerald-600 mt-0.5">
-                You&apos;ll receive loan reminders, overdue notices, and reservation alerts via Telegram.
+                {t("linkedHint")}
               </p>
             </div>
           </div>
@@ -137,9 +141,10 @@ export default function TelegramLinkWidget() {
             className="flex items-center gap-1.5 text-xs text-red-500 hover:text-red-700 border border-red-200 hover:border-red-300 rounded-lg px-2.5 py-1.5 transition-colors flex-shrink-0 disabled:opacity-50"
           >
             <Unlink className="w-3.5 h-3.5" />
-            Unlink
+            {t("unlink")}
           </button>
         </div>
+        {error && <p className="text-xs text-red-600 mt-2">{error}</p>}
       </div>
     );
   }
@@ -150,7 +155,7 @@ export default function TelegramLinkWidget() {
       <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 space-y-4">
         <div className="flex items-center gap-2">
           <Send className="w-4 h-4 text-blue-600 flex-shrink-0" />
-          <p className="text-sm font-semibold text-blue-800">Scan to link your Telegram</p>
+          <p className="text-sm font-semibold text-blue-800">{t(code.deepLink ? "scanTitle" : "connect")}</p>
         </div>
 
         {/* QR code — only shown when bot username is configured */}
@@ -166,7 +171,7 @@ export default function TelegramLinkWidget() {
               />
             </div>
             <p className="text-xs text-blue-600 text-center">
-              Point your phone camera at the QR code — Telegram opens automatically
+              {t("scanHint")}
             </p>
             <a
               href={code.deepLink}
@@ -174,7 +179,7 @@ export default function TelegramLinkWidget() {
               rel="noopener noreferrer"
               className="text-xs text-blue-700 underline font-medium"
             >
-              Or tap here to open @{code.botUsername}
+              {t("openBot", { bot: `@${code.botUsername}` })}
             </a>
           </div>
         )}
@@ -183,7 +188,7 @@ export default function TelegramLinkWidget() {
         {code.deepLink && (
           <div className="flex items-center gap-2">
             <div className="flex-1 h-px bg-blue-200" />
-            <span className="text-[11px] text-blue-400 uppercase tracking-wide">or enter code manually</span>
+            <span className="text-[11px] text-blue-400 uppercase tracking-wide">{t("orManual")}</span>
             <div className="flex-1 h-px bg-blue-200" />
           </div>
         )}
@@ -192,7 +197,10 @@ export default function TelegramLinkWidget() {
         <div className="space-y-2">
           {!code.deepLink && (
             <p className="text-xs text-blue-700">
-              Open Telegram, search <strong>@{code.botUsername || "the library bot"}</strong>, and send:
+              {t.rich("sendTo", {
+                bot:    code.botUsername ? `@${code.botUsername}` : t("libraryBot"),
+                strong: (text) => <strong>{text}</strong>,
+              })}
             </p>
           )}
           <div className="flex items-center gap-2">
@@ -203,22 +211,18 @@ export default function TelegramLinkWidget() {
             </div>
             <button
               onClick={copyCode}
-              title="Copy code"
+              title={t("copy")}
+              aria-label={t("copy")}
               className="p-2.5 rounded-lg border border-blue-200 bg-white hover:bg-blue-50 transition-colors text-blue-600"
             >
               {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
             </button>
           </div>
-          {!code.deepLink && (
-            <p className="text-xs text-blue-600">
-              Send the code above to the bot (you can also just type the 6 digits directly).
-            </p>
-          )}
         </div>
 
         <p className="text-[11px] text-blue-500">
-          Code expires in {minutesLeft} minute{minutesLeft !== 1 ? "s" : ""}.{" "}
-          <button onClick={generateCode} className="underline">Generate new code</button>
+          {t("expires", { minutes: minutesLeft })}{" "}
+          <button onClick={generateCode} className="underline">{t("newCode")}</button>
         </p>
 
         {error && <p className="text-xs text-red-600">{error}</p>}
@@ -227,7 +231,7 @@ export default function TelegramLinkWidget() {
           onClick={fetchStatus}
           className="w-full text-xs text-blue-700 border border-blue-200 rounded-lg py-2 hover:bg-blue-100 transition-colors"
         >
-          ↻ Check if linked
+          ↻ {t("check")}
         </button>
       </div>
     );
@@ -238,11 +242,10 @@ export default function TelegramLinkWidget() {
     <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 space-y-3">
       <div className="flex items-center gap-2">
         <Send className="w-4 h-4 text-gray-500" />
-        <p className="text-sm font-semibold text-gray-700">Connect Telegram</p>
+        <p className="text-sm font-semibold text-gray-700">{t("connect")}</p>
       </div>
       <p className="text-xs text-gray-500">
-        Link your Telegram account to receive instant notifications for loan due dates,
-        overdue notices, reservation alerts, and membership reminders.
+        {t("connectHint")}
       </p>
       {error && <p className="text-xs text-red-600">{error}</p>}
       <button
@@ -252,8 +255,8 @@ export default function TelegramLinkWidget() {
         style={{ background: "var(--accent)" }}
       >
         {working
-          ? <><Loader2 className="w-4 h-4 animate-spin" /> Generating…</>
-          : <><Link2 className="w-4 h-4" /> Link Telegram Account</>
+          ? <><Loader2 className="w-4 h-4 animate-spin" /> {t("working")}</>
+          : <><Link2 className="w-4 h-4" /> {t("link")}</>
         }
       </button>
     </div>

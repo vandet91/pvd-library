@@ -87,6 +87,7 @@ interface SettingsData {
   BOOK_SALE_DELIVERY_ENABLED:        string;
   BOOK_SALE_PICKUP_ENABLED:          string;
   BOOK_SALE_RETURN_WINDOW_DAYS:      string;
+  BOOK_SALE_UNPAID_HOURS:            string;
   // Public footer
   PUBLIC_FOOTER_ENABLED:             string;
   PUBLIC_FOOTER_SHOW:                string;
@@ -159,6 +160,7 @@ const DEFAULT: SettingsData = {
   BOOK_SALE_DELIVERY_ENABLED:        "true",
   BOOK_SALE_PICKUP_ENABLED:          "true",
   BOOK_SALE_RETURN_WINDOW_DAYS:      "7",
+  BOOK_SALE_UNPAID_HOURS:            "24",
   // Public footer
   PUBLIC_FOOTER_ENABLED:             "false",
   PUBLIC_FOOTER_SHOW:                "phone,email,telegram,address",
@@ -1021,17 +1023,15 @@ export default function SettingsPage() {
           {data.FINES_ENABLED === "true" && (
             <Field
               label="Reset Active Fines"
-              hint="Recalculate all unpaid fines with the current fine per day rate"
+              hint="Work out every unpaid late fine again from the saved settings, circulation rules and calendar. Save your changes first."
               icon={<RefreshCw className="w-4 h-4 text-blue-500" />}
             >
               <button
                 onClick={async () => {
-                  if (!confirm("This will recalculate all unpaid fines with the new rate. Continue?")) return;
+                  if (!confirm("This works out every unpaid late fine again, using your saved settings. Amounts you edited by hand are replaced. Continue?")) return;
                   try {
                     const res = await fetch("/api/admin/fines/reset", {
                       method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ finePerDay: parseFloat(data.FINE_PER_DAY) }),
                     });
                     const result = await res.json();
                     if (result.success) {
@@ -1043,7 +1043,7 @@ export default function SettingsPage() {
                     alert(`✗ Failed to reset fines: ${err}`);
                   }
                 }}
-                disabled={busy || !data.FINE_PER_DAY}
+                disabled={busy}
                 className="px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed font-medium text-sm transition-colors"
               >
                 <RefreshCw className="w-4 h-4 inline mr-2" />
@@ -1490,7 +1490,19 @@ export default function SettingsPage() {
           </Field>
 
           <Field label={t("saleMethodsLabel")} hint={t("saleMethodsHint")} icon={<DollarSign className="w-4 h-4 text-gray-400" />}>
-            <input value={data.BOOK_SALE_PAYMENT_METHODS} onChange={(e) => set("BOOK_SALE_PAYMENT_METHODS", e.target.value)} placeholder="qr,cash_on_pickup" disabled={busy} className={inputCls} />
+            <div className="space-y-2">
+              {([["qr", t("saleMethodQr")], ["cash_on_pickup", t("saleMethodCash")]] as const).map(([method, label]) => {
+                const chosen = data.BOOK_SALE_PAYMENT_METHODS.split(",").map((m) => m.trim()).filter(Boolean);
+                const on     = chosen.includes(method);
+                return (
+                  <label key={method} className="flex items-center gap-2.5 text-sm text-gray-700">
+                    <input type="checkbox" checked={on} disabled={busy || (on && chosen.length === 1)} className="h-4 w-4"
+                      onChange={() => set("BOOK_SALE_PAYMENT_METHODS", (on ? chosen.filter((m) => m !== method) : [...chosen, method]).join(","))} />
+                    {label}
+                  </label>
+                );
+              })}
+            </div>
           </Field>
 
           <Field label={t("saleDeliveryLabel")} hint={t("saleDeliveryHint")} icon={<DollarSign className="w-4 h-4 text-gray-400" />}>
@@ -1516,6 +1528,10 @@ export default function SettingsPage() {
               <input type="number" step="0.01" min="0" max="100" value={data.BOOK_SALE_TAX_RATE} onChange={(e) => set("BOOK_SALE_TAX_RATE", e.target.value)} disabled={busy} className={inputCls} placeholder="0" />
               <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none">%</span>
             </div>
+          </Field>
+
+          <Field label={t("saleUnpaidLabel")} hint={t("saleUnpaidHint")} icon={<DollarSign className="w-4 h-4 text-gray-400" />}>
+            <input type="number" min="0" value={data.BOOK_SALE_UNPAID_HOURS} onChange={(e) => set("BOOK_SALE_UNPAID_HOURS", e.target.value)} disabled={busy} className={inputCls} />
           </Field>
 
           <Field label={t("saleReturnWindowLabel")} hint={t("saleReturnWindowHint")} icon={<DollarSign className="w-4 h-4 text-gray-400" />}>

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { can } from "@/lib/rbac";
+import { STAFF_ORDER_INCLUDE } from "@/lib/sale-orders";
 
 /**
  * GET /api/admin/sale/orders
@@ -23,16 +24,7 @@ export async function GET(request: NextRequest) {
   const [orders, total] = await Promise.all([
     prisma.saleOrder.findMany({
       where,
-      include: {
-        memberRel: { select: { id: true, memberId: true, name: true, email: true, phone: true } },
-        branch:    { select: { id: true, name: true } },
-        items: {
-          include: {
-            book: { select: { id: true, title: true, coverImage: true, author: { select: { name: true } } } },
-            copy: { select: { id: true, copyNumber: true, barcode: true } },
-          },
-        },
-      },
+      include: STAFF_ORDER_INCLUDE,
       orderBy: { createdAt: "desc" },
       skip:    (page - 1) * pageSize,
       take:    pageSize,

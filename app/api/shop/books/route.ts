@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { BUYABLE_COPY } from "@/lib/sale-orders";
 
 /**
  * GET /api/shop/books
- * Public — returns FOR_SALE copies when the sale feature is enabled.
+ * Public — returns the copies that can be bought when the sale feature is enabled.
  * Supports ?page=&limit=&q= for server-side pagination and search.
  */
 export async function GET(request: NextRequest) {
@@ -21,7 +22,7 @@ export async function GET(request: NextRequest) {
 
   // Paginate at the BOOK level (not copy level) so limit means "N books per page"
   const bookWhere = {
-    copies: { some: { status: "FOR_SALE" as const } },
+    copies: { some: BUYABLE_COPY },
     ...(q && {
       OR: [
         { title:  { contains: q, mode: "insensitive" as const } },
@@ -39,7 +40,7 @@ export async function GET(request: NextRequest) {
         author:   { select: { name: true } },
         category: { select: { name: true } },
         copies: {
-          where:   { status: "FOR_SALE" },
+          where:   BUYABLE_COPY,
           select:  { id: true, copyNumber: true, barcode: true, condition: true, price: true },
           orderBy: { copyNumber: "asc" },
         },

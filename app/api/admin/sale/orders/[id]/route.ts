@@ -3,11 +3,13 @@ import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { can } from "@/lib/rbac";
 import { z } from "zod";
+import type { Prisma, SaleOrder, SaleOrderStatus } from "@prisma/client";
+import { lockSales, STAFF_ORDER_INCLUDE } from "@/lib/sale-orders";
 import { logActivity, actorFromSession, Actions } from "@/lib/activity-log";
-import { notifyMember, tg } from "@/lib/telegram";
+import { notifyOrder, type OrderMessage } from "@/lib/order-messages";
 
 const schema = z.object({
-  action:          z.enum(["confirm_payment", "prepare", "ready_for_pickup", "ship", "complete", "cancel", "approve_return", "refund"]),
+  action:          z.enum(["confirm_payment", "prepare", "ready_for_pickup", "ship", "complete", "cancel", "approve_return", "decline_return", "refund"]),
   staffNote:       z.string().optional(),
   // ship fields
   logisticsCompany: z.string().optional(),
@@ -18,7 +20,16 @@ const schema = z.object({
   cancelReason:    z.string().optional(),
 });
 
-const STATUS_TRANSITIONS: Record<string, string> = {
+/** Rolls the whole step back when a copy can't be sold any more. */
+class CopyChanged extends Error {
+  constructor(public title: string, public copy: number) {
+    super(`"${title}" copy #${copy} is no longer marked for sale. Set it back to For Sale, or cancel this order.`);
+  }
+}
+
+type Action = z.infer<typeof schema>["action"];
+
+const NEXT_STATUS: Record<Action, SaleOrderStatus> = {
   confirm_payment:  "PAYMENT_CONFIRMED",
   prepare:          "PREPARING",
   ready_for_pickup: "READY_FOR_PICKUP",
@@ -26,12 +37,30 @@ const STATUS_TRANSITIONS: Record<string, string> = {
   complete:         "COMPLETED",
   cancel:           "CANCELLED",
   approve_return:   "RETURNED",
+  decline_return:   "COMPLETED",
   refund:           "REFUNDED",
 };
 
+/** The stages an order may be in for each action. */
+function allowedFrom(action: Action, order: Pick<SaleOrder, "deliveryType" | "paymentMethod">): SaleOrderStatus[] {
+  const pickup = order.deliveryType === "PICKUP";
+  switch (action) {
+    case "confirm_payment":  return ["PAYMENT_SUBMITTED"];
+    // Cash is paid when the books are collected, so preparing doesn't wait for it
+    case "prepare":          return order.paymentMethod === "cash_on_pickup" ? ["PENDING_PAYMENT", "PAYMENT_CONFIRMED"] : ["PAYMENT_CONFIRMED"];
+    case "ready_for_pickup": return pickup ? ["PREPARING"] : [];
+    case "ship":             return pickup ? [] : ["PREPARING"];
+    case "complete":         return ["READY_FOR_PICKUP", "SHIPPED", "DELIVERED"];
+    case "cancel":           return ["PENDING_PAYMENT", "PAYMENT_SUBMITTED", "PAYMENT_CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "SHIPPED"];
+    case "approve_return":
+    case "decline_return":   return ["RETURN_REQUESTED"];
+    case "refund":           return ["RETURN_REQUESTED", "RETURNED"];
+  }
+}
+
 /**
  * PATCH /api/admin/sale/orders/[id]
- * Staff updates an order status through its lifecycle.
+ * Staff moves an order one step along its lifecycle. Steps out of order are refused.
  */
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth();
@@ -46,7 +75,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const order = await prisma.saleOrder.findUnique({
     where:   { id },
     include: {
-      items:     { select: { copyId: true } },
+      items:     { select: { copyId: true, bookId: true, copy: { select: { copyNumber: true } }, book: { select: { title: true } } } },
       memberRel: { select: { id: true, name: true } },
       branch:    { select: { name: true } },
     },
@@ -54,76 +83,72 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   if (!order) return NextResponse.json({ error: "Order not found" }, { status: 404 });
 
   const { action, staffNote, logisticsCompany, trackingNumber, expectedDelivery, refundNote, cancelReason } = parsed.data;
-  const newStatus = STATUS_TRANSITIONS[action];
-
-  const updateData: Record<string, unknown> = { status: newStatus };
+  const updateData: Prisma.SaleOrderUpdateManyMutationInput = { status: NEXT_STATUS[action] };
   if (staffNote) updateData.staffNote = staffNote;
 
-  if (action === "confirm_payment") {
+  if (action === "confirm_payment" || (action === "complete" && !order.paidAt)) {
     updateData.paidAt = new Date();
   }
 
+  if (action === "cancel") {
+    updateData.cancelledAt  = new Date();
+    updateData.cancelReason = cancelReason ?? "Cancelled by staff";
+  }
+
   if (action === "ship") {
-    if (!logisticsCompany) return NextResponse.json({ error: "logisticsCompany is required" }, { status: 400 });
+    if (!logisticsCompany) return NextResponse.json({ code: "NEED_COMPANY", error: "logisticsCompany is required" }, { status: 400 });
     updateData.logisticsCompany = logisticsCompany;
     updateData.trackingNumber   = trackingNumber ?? null;
     updateData.expectedDelivery = expectedDelivery ? new Date(expectedDelivery) : null;
     updateData.shippedAt        = new Date();
   }
 
-  if (action === "complete" || action === "ship") {
-    // When completing / shipping, mark copies as SOLD + create stock movement
-    await prisma.$transaction(async (tx) => {
-      await tx.saleOrder.update({ where: { id }, data: updateData });
-      if (action === "complete" || (action === "ship" && order.deliveryType === "PICKUP")) {
-        for (const item of order.items) {
-          await tx.bookCopy.update({
-            where: { id: item.copyId },
-            data:  { status: "SOLD" },
-          });
-          await tx.stockMovement.create({
-            data: {
-              copyId:    item.copyId,
-              bookId:    (await tx.bookCopy.findUnique({ where: { id: item.copyId }, select: { bookId: true } }))!.bookId,
-              type:      "SOLD",
-              fromStatus: "FOR_SALE",
-              toStatus:   "SOLD",
-              notes:      `Order ${order.orderNumber}`,
-              actorId:    session.user?.id   ?? null,
-              actorName:  session.user?.name ?? null,
-            },
-          });
-        }
+  const problem = await prisma.$transaction(async (tx) => {
+    await lockSales(tx);
+
+    // Matching on the current stage also stops two librarians doing the same step twice
+    const { count } = await tx.saleOrder.updateMany({
+      where: { id, status: { in: allowedFrom(action, order) } },
+      data:  updateData,
+    });
+    if (count === 0) return { code: "WRONG_STAGE", error: "This step isn't possible at the order's current stage. The order may have changed, so refresh and check it." };
+
+    // Completing sells the copies; a refund puts them back on sale
+    const move = action === "complete" ? { from: "FOR_SALE", to: "SOLD",     type: "SOLD",          notes: `Order ${order.orderNumber}` } as const
+               : action === "refund"   ? { from: "SOLD",     to: "FOR_SALE", type: "SALE_RETURNED", notes: `Refund for order ${order.orderNumber}. ${refundNote ?? ""}`.trim() } as const
+               : null;
+    if (!move) return null;
+
+    for (const item of order.items) {
+      const moved = await tx.bookCopy.updateMany({
+        where: { id: item.copyId, status: move.from },
+        data:  { status: move.to },
+      });
+      if (moved.count === 0) {
+        // Someone changed the copy by hand. Selling it anyway would hide that; for a refund
+        // the money still goes back, and the copy keeps the status staff gave it.
+        if (action === "refund") continue;
+        throw new CopyChanged(item.book.title, item.copy.copyNumber);
       }
-    });
-  } else if (action === "cancel") {
-    await prisma.saleOrder.update({
-      where: { id },
-      data: { ...updateData, cancelledAt: new Date(), cancelReason: cancelReason ?? "Cancelled by staff" },
-    });
-  } else if (action === "refund") {
-    await prisma.$transaction(async (tx) => {
-      await tx.saleOrder.update({ where: { id }, data: updateData });
-      // Return copies to FOR_SALE stock
-      for (const item of order.items) {
-        await tx.bookCopy.update({ where: { id: item.copyId }, data: { status: "FOR_SALE" } });
-        await tx.stockMovement.create({
-          data: {
-            copyId:    item.copyId,
-            bookId:    (await tx.bookCopy.findUnique({ where: { id: item.copyId }, select: { bookId: true } }))!.bookId,
-            type:      "SALE_RETURNED",
-            fromStatus: "SOLD",
-            toStatus:   "FOR_SALE",
-            notes:      `Refund for order ${order.orderNumber}. ${refundNote ?? ""}`.trim(),
-            actorId:    session.user?.id   ?? null,
-            actorName:  session.user?.name ?? null,
-          },
-        });
-      }
-    });
-  } else {
-    await prisma.saleOrder.update({ where: { id }, data: updateData });
-  }
+      await tx.stockMovement.create({
+        data: {
+          copyId:     item.copyId,
+          bookId:     item.bookId,
+          type:       move.type,
+          fromStatus: move.from,
+          toStatus:   move.to,
+          notes:      move.notes,
+          actorId:    session.user?.id   ?? null,
+          actorName:  session.user?.name ?? null,
+        },
+      });
+    }
+    return null;
+  }).catch((e) => {
+    if (e instanceof CopyChanged) return { code: "COPY_CHANGED", title: e.title, copy: e.copy, error: e.message };
+    throw e;
+  });
+  if (problem) return NextResponse.json(problem, { status: 409 });
 
   const actionMap: Record<string, string> = {
     confirm_payment: Actions.SALE_PAYMENT_CONFIRMED,
@@ -141,38 +166,21 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   }
 
   // ── Telegram notification (fire-and-forget) ──────────────────────────────
-  const memberName  = order.memberRel?.name ?? "";
-  const memberId    = order.memberRel?.id ?? "";
-  const branchName  = order.branch?.name ?? null;
-
-  const notifyMap: Record<string, string> = {
-    confirm_payment:  tg.saleOrderConfirmed(memberName, order.orderNumber),
-    prepare:          tg.saleOrderPreparing(memberName, order.orderNumber),
-    ready_for_pickup: tg.saleOrderReadyForPickup(memberName, order.orderNumber, branchName),
-    complete:         tg.saleOrderCompleted(memberName, order.orderNumber),
-    approve_return:   tg.saleReturnApproved(memberName, order.orderNumber),
-    cancel:           tg.saleOrderCancelled(memberName, order.orderNumber, cancelReason),
-    ship:             tg.saleOrderShipped(
-      memberName,
-      order.orderNumber,
-      logisticsCompany ?? "",
-      trackingNumber,
-      expectedDelivery ? new Date(expectedDelivery) : null,
-    ),
-    refund: tg.saleRefunded(memberName, order.orderNumber, order.total, order.currency),
+  const messages: Record<Action, OrderMessage | null> = {
+    confirm_payment:  { type: "confirmed" },
+    prepare:          { type: "preparing" },
+    ready_for_pickup: { type: "ready", branch: order.branch?.name ?? null },
+    ship:             { type: "shipped", company: logisticsCompany ?? "", tracking: trackingNumber, expected: expectedDelivery ? new Date(expectedDelivery) : null },
+    complete:         { type: "completed" },
+    cancel:           { type: "cancelled", reason: cancelReason },
+    approve_return:   { type: "returnApproved" },
+    decline_return:   null,
+    refund:           { type: "refunded" },
   };
-
-  if (notifyMap[action]) {
-    notifyMember(memberId, notifyMap[action]).catch(() => {});
-  }
+  const message = messages[action];
+  if (message) void notifyOrder(order.memberRel, order, message);
   // ─────────────────────────────────────────────────────────────────────────
 
-  const updated = await prisma.saleOrder.findUnique({
-    where:   { id },
-    include: {
-      memberRel: { select: { name: true, email: true } },
-      items:     { include: { book: { select: { title: true } }, copy: true } },
-    },
-  });
+  const updated = await prisma.saleOrder.findUnique({ where: { id }, include: STAFF_ORDER_INCLUDE });
   return NextResponse.json(updated);
 }

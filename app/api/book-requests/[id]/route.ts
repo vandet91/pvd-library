@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { can } from "@/lib/rbac";
 import { auth } from "@/lib/auth";
-import { notifyMember, tg } from "@/lib/telegram";
+import { tellMember } from "@/lib/member-messages";
 import { sendEmail } from "@/lib/mailer";
 import { bookRequestStatusTemplate } from "@/lib/email-templates";
 
@@ -58,12 +58,11 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     const member = updated.member as typeof updated.member & { email: string | null; telegramChatId: string | null };
 
     // Telegram (fire-and-forget)
-    notifyMember(member.id, s === "APPROVED"
-      ? tg.bookRequestApproved(member.name, updated.title, note)
-      : s === "REJECTED"
-        ? tg.bookRequestRejected(member.name, updated.title, note)
-        : tg.bookRequestFulfilled(member.name, updated.title, note),
-    ).catch(() => {});
+    void tellMember(member, {
+      type: s === "APPROVED" ? "requestApproved" : s === "REJECTED" ? "requestRejected" : "requestFulfilled",
+      book: updated.title,
+      note,
+    });
 
     // Email (fire-and-forget)
     if (member.email) {

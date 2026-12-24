@@ -77,26 +77,26 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues.map((e) => e.message).join(", ") }, { status: 400 });
 
   if (parsed.data.action === "cancel") {
-    // Can only cancel if still pending payment
-    if (!["PENDING_PAYMENT"].includes(order.status)) {
-      return NextResponse.json({ error: "Order cannot be cancelled at this stage. Please contact the library." }, { status: 400 });
-    }
-    const updated = await prisma.saleOrder.update({
-      where: { id },
+    // Can only cancel if still pending payment (checked in the update itself, in case
+    // a librarian moves the order on at the same moment)
+    const { count } = await prisma.saleOrder.updateMany({
+      where: { id, status: "PENDING_PAYMENT" },
       data: {
         status:       "CANCELLED",
         cancelledAt:  new Date(),
         cancelReason: parsed.data.cancelReason ?? "Cancelled by member",
       },
-      include: ORDER_INCLUDE,
     });
-    return NextResponse.json(updated);
+    if (count === 0) {
+      return NextResponse.json({ code: "CANNOT_CANCEL", error: "Order cannot be cancelled at this stage. Please contact the library." }, { status: 400 });
+    }
+    return NextResponse.json(await prisma.saleOrder.findUnique({ where: { id }, include: ORDER_INCLUDE }));
   }
 
   if (parsed.data.action === "request_return") {
     // Can request return only if COMPLETED or DELIVERED
     if (!["COMPLETED", "DELIVERED"].includes(order.status)) {
-      return NextResponse.json({ error: "Returns can only be requested for completed or delivered orders." }, { status: 400 });
+      return NextResponse.json({ code: "CANNOT_RETURN", error: "Returns can only be requested for completed or delivered orders." }, { status: 400 });
     }
     // Check return window
     const returnWindowSetting = await prisma.settings.findUnique({ where: { key: "BOOK_SALE_RETURN_WINDOW_DAYS" } });
@@ -104,7 +104,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const daysSincePurchase = Math.floor((Date.now() - new Date(order.updatedAt).getTime()) / 86400000);
     if (daysSincePurchase > windowDays) {
       return NextResponse.json(
-        { error: `Return window of ${windowDays} days has passed.` },
+        { code: "RETURN_WINDOW", days: windowDays, error: `Return window of ${windowDays} days has passed.` },
         { status: 400 },
       );
     }

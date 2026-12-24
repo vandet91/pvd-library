@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { can } from "@/lib/rbac";
 import { logActivity, actorFromSession, Actions } from "@/lib/activity-log";
-import { notifyMember, tg } from "@/lib/telegram";
+import { tellMember } from "@/lib/member-messages";
 import { checkRenewal, applyRenewal, RENEWAL_INCLUDE } from "@/lib/loan-renewal";
 
 /**
@@ -40,10 +40,7 @@ export async function POST(
     entityName: `${updated.book.title} — ${updated.member.name}`,
     detail:     { renewalCount: updated.renewalCount, newDueDate: updated.dueDate, selfService: !isStaff },
   });
-  notifyMember(
-    updated.memberId,
-    tg.renewed(updated.member.name, updated.book.title, updated.dueDate, updated.renewalCount),
-  ).catch(() => {});
+  void tellMember({ id: updated.memberId, name: updated.member.name }, { type: "renewed", book: updated.book.title, due: updated.dueDate, count: updated.renewalCount });
 
   return NextResponse.json({ id: updated.id, dueDate: updated.dueDate, renewalCount: updated.renewalCount });
 }

@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { can } from "@/lib/rbac";
 import { logActivity, actorFromSession, Actions } from "@/lib/activity-log";
-import { notifyMember, tg } from "@/lib/telegram";
+import { tellMember } from "@/lib/member-messages";
 import { resolveCirculationRule } from "@/lib/circulation-rules";
 import { addOpenDays } from "@/lib/calendar";
 
@@ -249,10 +249,7 @@ export async function POST(request: NextRequest) {
 
   // Send one Telegram notification covering all books in this checkout
   if (loanType === "HOME") {
-    const message = createdLoans.length === 1
-      ? tg.checkout(member.name, createdLoans[0].title, dueDate)
-      : `📖 <b>Books Checked Out</b>\n\nHi ${member.name}! You have borrowed ${createdLoans.length} books:\n${createdLoans.map((l, i) => `${i + 1}. <i>${l.title}</i>`).join("\n")}\n\nDue date: <b>${dueDate.toLocaleDateString()}</b>`;
-    notifyMember(memberId, message).catch(() => {});
+    void tellMember(member, { type: "checkout", books: createdLoans.map((l) => l.title), due: dueDate });
   }
 
   return NextResponse.json({ success: true, count: resolved.length }, { status: 201 });

@@ -4,11 +4,10 @@ import { useCallback, useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import Image from "next/image";
 import {
-  ShoppingCart, BookOpen, Search, Tag,
+  ShoppingCart, BookOpen, Search,
   AlertCircle, ShoppingBag, Loader2, BookMarked,
-  Plus, Minus, Star, X,
+  Plus, Minus, LogIn, X,
 } from "lucide-react";
 import PublicFooter from "@/components/shared/PublicFooter";
 import FontLoader from "@/components/shared/FontLoader";
@@ -18,7 +17,8 @@ import { useLibraryName } from "@/context/library-name";
 import { useLibraryLogo } from "@/context/library-logo";
 import { formatPrice, formatSecondary } from "@/lib/price-format";
 import { getOpacTheme } from "@/lib/opac-theme";
-import { BookCover, type BookCoverStyle, type BookCoverFrame, coverFrameStyle } from "@/components/BookCover";
+import type { BookCoverStyle, BookCoverFrame } from "@/components/BookCover";
+import { CoverFrame } from "@/components/discover/BookCard";
 
 /* ── Types ─────────────────────────────────────────────────────────────────── */
 
@@ -41,12 +41,9 @@ interface ForSaleBook {
   lowestPrice: number | null;
 }
 
-const CONDITION_COLOR: Record<string, string> = {
-  EXCELLENT: "text-emerald-700 bg-emerald-50 border-emerald-200",
-  GOOD:      "text-green-700   bg-green-50   border-green-200",
-  FAIR:      "text-amber-700   bg-amber-50   border-amber-200",
-  POOR:      "text-orange-700  bg-orange-50  border-orange-200",
-  DAMAGED:   "text-red-700     bg-red-50     border-red-200",
+/** Condition is always written out; the dot only helps when scanning a page. */
+const CONDITION_DOT: Record<string, string> = {
+  EXCELLENT: "bg-emerald-500", GOOD: "bg-emerald-500", FAIR: "bg-amber-500", POOR: "bg-orange-500", DAMAGED: "bg-rose-500",
 };
 
 const CONDITION_ORDER: Record<string, number> = {
@@ -87,6 +84,8 @@ function groupBooks(raw: RawCopy[]): ForSaleBook[] {
   }
   return Array.from(map.values());
 }
+
+const isPriced = (c: CopyItem) => c.price != null && c.price > 0;
 
 /* ── Main Component ─────────────────────────────────────────────────────────── */
 
@@ -140,6 +139,7 @@ export default function ShopClient({
   const libraryLogo       = useLibraryLogo();
 
   const [books,       setBooks]       = useState<ForSaleBook[]>([]);
+  const [showcase,    setShowcase]    = useState<ForSaleBook[]>([]); // three covers standing in the hero
   const [query,       setQuery]       = useState("");
   const [debouncedQ,  setDebouncedQ]  = useState("");
   const [page,        setPage]        = useState(1);
@@ -197,6 +197,10 @@ export default function ShopClient({
     const data = booksRes.ok ? await booksRes.json() : {};
     const newBooks = groupBooks(Array.isArray(data) ? data : (data.forSale ?? []));
     setBooks((prev) => append ? [...prev, ...newBooks] : newBooks);
+    if (pageToLoad === 1 && !debouncedQ) {
+      // Real covers first: they make the better display
+      setShowcase([...newBooks].sort((a, b) => Number(!!b.coverImage) - Number(!!a.coverImage)).slice(0, 3));
+    }
     setPages(data.pages ?? 1);
     setHasMore(pageToLoad < (data.pages ?? 1));
     setTotal(data.total ?? 0);
@@ -215,7 +219,7 @@ export default function ShopClient({
   async function addToCart(bookId: string, copies: CopyItem[]) {
     if (!session) return;
     setAddError(null);
-    const available = copies.filter((c) => !cartIds.has(c.copyId));
+    const available = copies.filter((c) => !cartIds.has(c.copyId) && isPriced(c));
     if (available.length === 0) {
       setAddError(t("allCopiesReserved"));
       setTimeout(() => setAddError(null), 4000);
@@ -259,10 +263,22 @@ export default function ShopClient({
   const secLabel = (price: number | null) =>
     price != null ? formatSecondary(price, secCur, secRate) : null;
 
+  const pageCls  = `min-h-screen opac-font-root ${pageBg === "white" ? "bg-white" : pageBg === "dark" ? "bg-slate-950 page-dark" : "bg-gray-200"}`;
+  const pageVars = { "--opac-accent": theme.accentHex } as React.CSSProperties;
+  const gridCols = `grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-x-5 gap-y-9 ${fullWidth ? "xl:grid-cols-8 2xl:grid-cols-10" : ""}`;
+  const buyBtn   = `flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold text-white transition-colors disabled:opacity-60 ${theme.btnPrimary}`;
+
+  function clearSearch() { setQuery(""); setDebouncedQ(""); }
+  function scrollToBooks() {
+    document.getElementById("shop-books")?.scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
+  }
+
   /* ── Nav ── */
   const ThemedNav = (
     <nav className="sticky top-0 z-30 backdrop-blur border-b border-white/10" style={{ background: "var(--m-nav-bg)" }}>
-      <div className={`${cx} h-14 flex items-center justify-between gap-4`}>
+      <div className={`${cx} h-14 flex items-center justify-between gap-2 sm:gap-4`}>
         <div className="flex items-center gap-1">
           <Link href={`/${locale}/discover`} className="flex items-center gap-2 pr-3 mr-2 border-r border-white/20">
             <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden ${theme.navBrandBg}`}>
@@ -273,27 +289,28 @@ export default function ShopClient({
             </div>
             <span className="text-sm font-bold text-white hidden sm:block leading-none">{libraryName}</span>
           </Link>
-          <Link href={`/${locale}/discover`}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-white/60 hover:text-white hover:bg-white/10 transition-colors">
+          {/* The logo also leads to Discover, so phones drop this tab to make room for the cart */}
+          <Link aria-label={t("discover")} href={`/${locale}/discover`}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-white/60 hover:text-white hover:bg-white/10 transition-colors ${session && cartCount > 0 ? "max-sm:hidden" : ""}`}>
             <BookOpen className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{t("discover")}</span>
+            <span className="hidden lg:inline">{t("discover")}</span>
           </Link>
-          <Link href={`/${locale}/ebooks`}
+          <Link aria-label={t("eLibrary")} href={`/${locale}/ebooks`}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-white/60 hover:text-white hover:bg-white/10 transition-colors">
             <BookMarked className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{t("eLibrary")}</span>
+            <span className="hidden lg:inline">{t("eLibrary")}</span>
           </Link>
           <span className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white ${theme.navActiveTab} cursor-default`}>
             <ShoppingBag className={`w-3.5 h-3.5 ${theme.navBrandIcon}`} />
-            <span className="hidden sm:inline">{t("bookstore")}</span>
+            <span className="hidden lg:inline">{t("bookstore")}</span>
           </span>
         </div>
         <div className="flex items-center gap-1">
           {session && cartCount > 0 && (
-            <Link href={`/${locale}/shop/cart`}
+            <Link aria-label={t("cart")} href={`/${locale}/shop/cart`}
               className="relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-white/60 hover:text-white hover:bg-white/10 transition-colors">
               <ShoppingCart className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{t("cart")}</span>
+              <span className="hidden lg:inline">{t("cart")}</span>
               <span className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-white text-gray-900 text-[9px] font-bold rounded-full flex items-center justify-center leading-none">
                 {cartCount}
               </span>
@@ -308,7 +325,7 @@ export default function ShopClient({
   /* ── Not available ── */
   if (!loading && !enabled) {
     return (
-      <div className={`min-h-screen opac-font-root ${pageBg === "white" ? "bg-white" : pageBg === "dark" ? "bg-slate-950 page-dark" : "bg-gray-200"}`}>
+      <div className={pageCls} style={pageVars}>
       <FontLoader
         fonts={pageFontEn !== "default" || pageFontKm !== "default"
           ? { en: pageFontEn, km: pageFontKm }
@@ -317,20 +334,20 @@ export default function ShopClient({
         customFonts={pageCustomFonts}
       />
         {ThemedNav}
-        <div className="max-w-md mx-auto mt-24 text-center px-4">
-          <div className="w-16 h-16 bg-amber-50 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-sm">
-            <ShoppingBag className="w-8 h-8 text-amber-300" />
-          </div>
-          <h1 className="text-xl font-bold text-gray-700 mb-2">{t("notAvailable")}</h1>
-          <p className="text-sm text-gray-500">{t("notAvailableDesc")}</p>
-        </div>
+        <main className="mx-auto max-w-md px-4 py-24 text-center">
+          <h1 className="text-2xl font-bold text-gray-900">{t("notAvailable")}</h1>
+          <p className="mt-2 text-base text-gray-500">{t("notAvailableDesc")}</p>
+          <Link href={`/${locale}/discover`} className={`mt-6 inline-flex h-11 items-center rounded-lg px-5 text-sm font-semibold text-white transition-colors ${theme.btnPrimary}`}>
+            {t("browseLibrary")}
+          </Link>
+        </main>
       </div>
     );
   }
 
   return (
     <>
-    <div className={`min-h-screen opac-font-root ${pageBg === "white" ? "bg-white" : pageBg === "dark" ? "bg-slate-950 page-dark" : "bg-gray-200"}`}>
+    <div className={pageCls} style={pageVars}>
       <FontLoader
         fonts={pageFontEn !== "default" || pageFontKm !== "default"
           ? { en: pageFontEn, km: pageFontKm }
@@ -340,266 +357,154 @@ export default function ShopClient({
       />
       {ThemedNav}
 
-      {/* ── Hero ─────────────────────────────────────────────────────── */}
-      <header className="relative bg-[#1e1208] overflow-hidden">
-        <div className="absolute inset-0 opacity-[0.06] pointer-events-none"
-          style={{ backgroundImage: "repeating-linear-gradient(transparent 0,transparent 17px,rgba(255,190,80,0.9) 17px,rgba(255,190,80,0.9) 18px),repeating-linear-gradient(90deg,transparent 0,transparent 42px,rgba(255,190,80,0.35) 42px,rgba(255,190,80,0.35) 43px)" }} />
-        <div className="absolute top-0 left-1/2 w-[600px] h-56 bg-amber-600/20 rounded-full blur-3xl -translate-x-1/2 -translate-y-1/3 pointer-events-none" />
-        <div className="absolute top-0 right-0 w-64 h-64 bg-orange-800/15 rounded-full blur-3xl pointer-events-none" />
+      {/* Problem adding to the cart: stays in view wherever the page is scrolled */}
+      {addError && (
+        <div role="alert" className="fixed right-4 top-4 z-[60] flex max-w-[calc(100vw-2rem)] items-center gap-3 rounded-xl bg-gray-900 px-4 py-3 text-sm text-white shadow-2xl">
+          <AlertCircle className="h-4 w-4 flex-shrink-0 text-amber-400" />
+          {addError}
+          <button onClick={() => setAddError(null)} aria-label={to("close")}><X className="h-4 w-4 text-white/60 hover:text-white" /></button>
+        </div>
+      )}
 
-        <div className={`${cx} py-8 relative z-10`}>
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-
-            {/* Left: title + subtitle */}
-            <div>
-              <div className="inline-flex items-center gap-2 bg-amber-500/15 border border-amber-500/25 text-amber-300 px-3 py-1 rounded-full text-xs font-semibold mb-3 tracking-wide uppercase">
-                <ShoppingBag className="w-3 h-3" /> {t("booksForPurchase")}
-              </div>
-              <h1 className="text-2xl sm:text-3xl font-black text-white mb-1 tracking-tight">
-                {t("heroStoreTitle")}
-              </h1>
-              <p className="text-white/50 text-sm">{t("heroStoreSubtitle")}</p>
-            </div>
-
-            {/* Right: search bar */}
-            <div className="w-full sm:w-80 flex-shrink-0">
-              <div className="flex items-stretch bg-white rounded-2xl shadow-xl ring-2 ring-white/15 focus-within:ring-white/35 transition-all duration-200 overflow-hidden">
-                <div className="relative flex-1 flex items-center">
-                  <Search className="absolute left-4 w-4 h-4 text-gray-400 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder={t("searchPlaceholder")}
-                    className="w-full pl-11 pr-4 py-3.5 text-gray-900 text-sm focus:outline-none bg-transparent"
-                  />
-                </div>
+      {/* ── Hero ── */}
+      <header className="relative overflow-hidden text-white" style={{ background: "var(--m-hero-bg)" }}>
+        <div className={`${cx} relative`}>
+          <div className="flex items-center gap-10">
+            <div className="min-w-0 flex-1 py-10 sm:py-14">
+              <h1 className="mb-2 text-3xl font-bold leading-tight text-balance sm:text-4xl lg:text-[2.75rem]">{t("heroStoreTitle")}</h1>
+              <p className="mb-6 text-base text-white/75">{t("heroStoreSubtitle")}</p>
+              <div className="opac-ring relative flex max-w-2xl items-center rounded-xl bg-white shadow-lg">
+                <span className="pointer-events-none absolute left-4 text-gray-500">
+                  {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Search className="h-5 w-5" />}
+                </span>
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") { setDebouncedQ(query); scrollToBooks(); } }}
+                  placeholder={t("searchPlaceholder")}
+                  aria-label={t("searchPlaceholder")}
+                  className="h-14 w-full rounded-xl bg-transparent pl-12 pr-12 text-base text-gray-900 placeholder:text-gray-500 focus:outline-none"
+                />
                 {query && (
-                  <button onClick={() => { setQuery(""); setDebouncedQ(""); }}
-                    className="px-3 text-gray-400 hover:text-gray-600 transition-colors flex-shrink-0">
-                    <X className="w-4 h-4" />
+                  <button onClick={clearSearch} aria-label={to("clearFilters")}
+                    className="absolute right-2 flex h-10 w-10 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-500/10 hover:text-gray-800">
+                    <X className="h-4 w-4" />
                   </button>
                 )}
               </div>
             </div>
-          </div>
-        </div>
 
-        {/* Decorative book spines */}
-        <div className="relative z-10 flex items-end justify-center gap-[3px] px-6 mt-4 h-12 overflow-hidden select-none pointer-events-none" aria-hidden>
-          {["bg-red-400","bg-blue-500","bg-emerald-400","bg-amber-400","bg-violet-500","bg-pink-400","bg-teal-400","bg-orange-400","bg-indigo-400","bg-lime-500","bg-rose-400","bg-cyan-400","bg-yellow-400","bg-purple-500","bg-green-400","bg-sky-400","bg-red-500","bg-blue-400","bg-amber-500","bg-emerald-500","bg-pink-500","bg-teal-500","bg-violet-400","bg-orange-500","bg-lime-400","bg-indigo-500","bg-rose-500","bg-cyan-500"].map((color, i) => (
-            <div key={i} className={`${color} rounded-t-sm opacity-50 flex-shrink-0`}
-              style={{ width: `${12 + (i % 3) * 4}px`, height: `${16 + (i % 7) * 6}px` }} />
-          ))}
+            {showcase.length === 3 && (
+              <div className="hidden flex-shrink-0 items-end self-end pr-2 animate-fade-in lg:flex" aria-hidden>
+                {showcase.map((book, i) => (
+                  <div key={book.id} className={["w-32 -mr-4 -rotate-6 translate-y-5", "z-10 w-44 translate-y-3", "w-32 -ml-4 rotate-6 translate-y-5"][i]}>
+                    <CoverFrame book={book} coverStyle={coverStyle} coverFrame="shadow" />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
-      {/* ── Body ─────────────────────────────────────────────────────── */}
-      <main className={`${cx} pt-10 pb-12`}>
-
-        {/* Error toast */}
-        {addError && (
-          <div className="mb-5 flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3 rounded-xl shadow-sm">
-            <AlertCircle className="w-4 h-4 flex-shrink-0" />
-            {addError}
-            <button onClick={() => setAddError(null)} className="ml-auto text-red-400 hover:text-red-600">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
+      {/* ── Books ── */}
+      <main id="shop-books" className={`${cx} min-h-[50vh] scroll-mt-14 pb-14 pt-12`}>
+        <div id="shop-books-top" className="mb-7 flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 className="text-2xl font-bold leading-tight text-gray-900">{debouncedQ ? to("results") : t("availableTitles")}</h2>
+          {!loading && <span aria-live="polite" className="text-sm tabular-nums text-gray-500">{(total || books.length).toLocaleString()}</span>}
+        </div>
 
         {loading ? (
-          /* ── Skeleton ── */
-          <div className={`grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5 ${fullWidth ? "xl:grid-cols-6 2xl:grid-cols-8" : ""}`}>
-            {Array.from({ length: 10 }).map((_, i) => (
+          <div className={gridCols}>
+            {Array.from({ length: 12 }).map((_, i) => (
               <div key={i} className="animate-pulse">
-                <div className="aspect-[2/3] rounded-2xl bg-gray-200 mb-3" />
-                <div className="h-3 bg-gray-200 rounded w-3/4 mb-1.5" />
-                <div className="h-3 bg-gray-100 rounded w-1/2 mb-3" />
-                <div className="h-8 bg-gray-200 rounded-xl" />
+                <div className="aspect-[2/3] rounded-l-[3px] rounded-r-lg bg-gray-200" />
+                <div className="mt-3 h-3.5 w-4/5 rounded bg-gray-200" />
+                <div className="mt-2 h-3 w-3/5 rounded bg-gray-200" />
+                <div className="mt-3 h-10 rounded-lg bg-gray-200" />
               </div>
             ))}
           </div>
 
         ) : books.length === 0 ? (
-          /* ── Empty ── */
-          <div className="text-center py-28">
-            <div className="w-16 h-16 bg-amber-50 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-sm">
-              <BookOpen className="w-8 h-8 text-amber-300" />
+          <div className="rounded-xl border border-dashed border-gray-300 px-6 py-16 text-center">
+            <p className="text-base font-semibold text-gray-900">{debouncedQ ? to("noResults") : t("noBooksTitle")}</p>
+            {!debouncedQ && <p className="mt-1 text-sm text-gray-500">{t("noBooksDesc")}</p>}
+            <div className="mt-5 flex flex-wrap justify-center gap-3">
+              {debouncedQ && (
+                <button onClick={clearSearch} className={`h-11 rounded-lg px-5 text-sm font-semibold text-white transition-colors ${theme.btnPrimary}`}>{to("clearFilters")}</button>
+              )}
+              <Link href={`/${locale}/discover`} className="flex h-11 items-center rounded-lg border border-gray-300 bg-white px-5 text-sm font-semibold text-gray-800 transition-colors hover:border-gray-500">
+                {t("browseLibrary")}
+              </Link>
             </div>
-            <p className="text-gray-700 font-semibold">{t("noBooksTitle")}</p>
-            <p className="text-sm text-gray-400 mt-1">{t("noBooksDesc")}</p>
           </div>
 
         ) : (
           <>
-            {/* Section header — same style as Discover's New Arrivals */}
-            <div className="flex items-center justify-between mb-6">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500
-                  flex items-center justify-center shadow-md shadow-amber-200 flex-shrink-0">
-                  <ShoppingBag className="w-5 h-5 text-white" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-extrabold text-gray-900 leading-tight tracking-tight">
-                    {t("availableTitles")}
-                  </h2>
-                  <p className="text-sm text-gray-400 mt-0.5">
-                    {t("titlesReady", { count: total || books.length })}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Grid */}
-            <div className={`grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5 ${fullWidth ? "xl:grid-cols-6 2xl:grid-cols-8" : ""}`}>
+            <div className={gridCols}>
               {books.map((book) => {
-                const sel         = book.copies.find((c) => !cartIds.has(c.copyId)) ?? book.copies[0];
+                const priced      = book.copies.filter(isPriced);
                 const cartCopies  = book.copies.filter((c) => cartIds.has(c.copyId));
-                const inCartCount = cartCopies.length;
-                const canAddMore  = book.copies.some((c) => !cartIds.has(c.copyId));
+                const nextCopy    = priced.find((c) => !cartIds.has(c.copyId));
+                // Price and condition both describe the copy the button would add
+                const shown       = nextCopy ?? priced[0] ?? book.copies[0];
+                const secondary   = isPriced(shown) ? secLabel(shown.price) : null;
                 const busy        = adding === book.id;
-                const condColor   = CONDITION_COLOR[sel.condition] ?? "text-gray-600 bg-gray-50 border-gray-200";
-                const condLabel   = CONDITION_LABEL[sel.condition] ?? sel.condition;
-                const bookHasPrice = book.lowestPrice != null && book.lowestPrice > 0;
-                const allInCart   = book.copies.every((c) => cartIds.has(c.copyId));
 
                 return (
-                  <div key={book.id} className="group flex flex-col">
-                    {/* Cover */}
-                    <div className="w-full aspect-[2/3] rounded-2xl overflow-hidden relative
-                      group-hover:-translate-y-2
-                      transition-all duration-300 bg-gray-100 flex-shrink-0"
-                      style={coverFrame !== "none" ? coverFrameStyle(coverFrame) : undefined}>
-
-                      <BookCover coverImage={book.coverImage} title={book.title} style={coverStyle} />
-
-                      {/* Condition badge — top right */}
-                      <span className={`absolute top-2.5 right-2.5 text-[10px] font-bold px-2 py-0.5 rounded-md border ${condColor}`}>
-                        {condLabel}
-                      </span>
-
-                      {/* Copies badge — top left */}
-                      {book.copies.length > 1 && (
-                        <span className="absolute top-2.5 left-2.5 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-black/55 text-white backdrop-blur-sm">
-                          {t("copies", { count: book.copies.length })}
-                        </span>
-                      )}
-
-                      {/* In-cart badge */}
-                      {inCartCount > 0 && (
-                        <div className="absolute bottom-2.5 left-2.5 flex items-center gap-1
-                          bg-amber-500 text-white px-2 py-1 rounded-lg shadow">
-                          <ShoppingCart className="w-3 h-3" />
-                          <span className="text-xs font-bold">{t("inCart", { count: inCartCount })}</span>
-                        </div>
-                      )}
-
-                      {/* Price — bottom right */}
-                      {bookHasPrice && (
-                        <div className="absolute bottom-2.5 right-2.5 text-right">
-                          <div className="bg-black/60 backdrop-blur-sm rounded-lg px-2 py-1">
-                            <p className="text-white font-bold text-xs leading-none">
-                              {book.copies.length > 1 && (
-                                <span className="text-white/60 text-[9px] mr-0.5 font-normal">{t("from")} </span>
-                              )}
-                              {priceLabel(book.lowestPrice)}
-                            </p>
-                            {secLabel(book.lowestPrice) && (
-                              <p className="text-white/60 text-[9px] leading-none mt-0.5">
-                                ≈ {secLabel(book.lowestPrice)}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* No-price overlay */}
-                      {!bookHasPrice && (
-                        <div className="absolute bottom-2.5 right-2.5">
-                          <span className="text-[10px] font-medium text-amber-300 bg-black/55 backdrop-blur-sm px-2 py-1 rounded-lg">
-                            {t("askLibrary")}
-                          </span>
-                        </div>
-                      )}
+                  <article key={book.id} className="group flex min-w-0 flex-col">
+                    <div className="transition-transform duration-300 ease-out group-hover:-translate-y-1.5">
+                      <CoverFrame book={book} coverStyle={coverStyle} coverFrame={coverFrame} />
                     </div>
 
-                    {/* Info + action */}
-                    <div className="mt-3 flex flex-col flex-1">
-                      <p className="text-sm font-bold text-gray-900 line-clamp-2 leading-snug">
-                        {book.title}
-                      </p>
-                      <p className="text-xs text-gray-400 truncate mt-0.5">
-                        {book.author?.name ?? t("unknownAuthor")}
-                      </p>
-                      {book.category && (
-                        <span className="inline-flex items-center gap-1 text-[10px] text-amber-700 bg-amber-50
-                          px-1.5 py-0.5 rounded-full mt-1.5 w-fit border border-amber-100">
-                          <Tag className="w-2 h-2" />{book.category.name}
-                        </span>
-                      )}
+                    <h3 className="mt-3 line-clamp-2 text-sm font-semibold leading-snug text-gray-900">{book.title}</h3>
+                    <p className="mt-0.5 truncate text-xs text-gray-500">{book.author?.name ?? t("unknownAuthor")}</p>
 
-                      {/* Action button */}
-                      <div className="mt-2.5">
-                        {!bookHasPrice ? (
-                          <div className="w-full text-center text-[11px] text-gray-400 bg-white border border-gray-200 px-2 py-2 rounded-xl">
-                            {t("contactLibraryForPrice")}
-                          </div>
-                        ) : session ? (
-                          allInCart ? (
-                            <div className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-semibold bg-amber-50 text-amber-600 border border-amber-200">
-                              <ShoppingCart className="w-3.5 h-3.5" />
-                              {t("allInCart")}
-                            </div>
-                          ) : inCartCount > 0 ? (
-                            <div className="flex items-center gap-1.5 justify-between bg-white border border-amber-200 rounded-xl px-2 py-1">
-                              <button
-                                onClick={() => {
-                                  const last = cartCopies[cartCopies.length - 1];
-                                  if (last) removeFromCart(book.id, last.copyId);
-                                }}
-                                disabled={busy}
-                                className="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 hover:bg-amber-200
-                                  flex items-center justify-center transition-colors disabled:opacity-50">
-                                <Minus className="w-3 h-3" />
-                              </button>
-                              <span className="flex-1 text-center text-xs font-bold text-amber-700">
-                                {busy ? <Loader2 className="w-3 h-3 animate-spin mx-auto" /> : inCartCount}
-                              </span>
-                              <button
-                                onClick={() => addToCart(book.id, book.copies)}
-                                disabled={busy || !canAddMore}
-                                className="w-7 h-7 rounded-lg bg-amber-500 text-white hover:bg-amber-600
-                                  flex items-center justify-center transition-colors disabled:opacity-40">
-                                <Plus className="w-3 h-3" />
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              onClick={() => addToCart(book.id, book.copies)}
-                              disabled={busy}
-                              className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl
-                                text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600
-                                active:scale-95 transition-all duration-150 disabled:opacity-50 shadow-sm">
-                              {busy
-                                ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                : <ShoppingCart className="w-3.5 h-3.5" />}
-                              {t("addToCart")}
-                            </button>
-                          )
-                        ) : (
-                          <Link
-                            href={`/${locale}/member/login`}
-                            className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl
-                              text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600
-                              transition-colors shadow-sm">
-                            <Star className="w-3.5 h-3.5" />
-                            {t("signInToBuy")}
-                          </Link>
-                        )}
+                    <div className="mb-3 mt-auto pt-2">
+                      {isPriced(shown) && (
+                        <p className="flex flex-wrap items-baseline gap-x-2 tabular-nums">
+                          <span className="text-base font-bold text-gray-900">{priceLabel(shown.price)}</span>
+                          {secondary && <span className="text-xs text-gray-500">≈ {secondary}</span>}
+                        </p>
+                      )}
+                      <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-600">
+                        <span aria-hidden className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${CONDITION_DOT[shown.condition] ?? "bg-gray-400"}`} />
+                        <span className="truncate">
+                          {CONDITION_LABEL[shown.condition] ?? shown.condition}
+                          {book.copies.length > 1 && <> · {t("copies", { count: book.copies.length })}</>}
+                        </span>
+                      </p>
+                    </div>
+
+                    {priced.length === 0 ? (
+                      <p className="flex min-h-10 items-center justify-center rounded-lg border border-gray-200 px-2 py-2 text-center text-xs text-gray-600">{t("contactLibraryForPrice")}</p>
+                    ) : !session ? (
+                      <Link href={`/${locale}/member/login`} className={buyBtn}>{t("signInToBuy")}</Link>
+                    ) : cartCopies.length > 0 ? (
+                      <div className="flex min-h-10 items-center justify-between rounded-lg border border-gray-300 bg-white">
+                        <button onClick={() => removeFromCart(book.id, cartCopies[cartCopies.length - 1].copyId)} disabled={busy}
+                          aria-label={t("removeOne", { title: book.title })}
+                          className="flex h-10 w-10 items-center justify-center rounded-lg text-gray-700 transition-colors hover:bg-gray-500/10 disabled:opacity-40">
+                          <Minus className="h-4 w-4" />
+                        </button>
+                        <span aria-live="polite" className="text-xs font-semibold tabular-nums text-gray-900">
+                          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : t("inCart", { count: cartCopies.length })}
+                        </span>
+                        <button onClick={() => addToCart(book.id, book.copies)} disabled={busy || !nextCopy}
+                          aria-label={t("addOne", { title: book.title })}
+                          className="flex h-10 w-10 items-center justify-center rounded-lg text-gray-700 transition-colors hover:bg-gray-500/10 disabled:opacity-40">
+                          <Plus className="h-4 w-4" />
+                        </button>
                       </div>
-                    </div>
-                  </div>
+                    ) : (
+                      <button onClick={() => addToCart(book.id, book.copies)} disabled={busy} className={buyBtn}>
+                        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShoppingCart className="h-4 w-4 flex-shrink-0" />}
+                        {t("addToCart")}
+                      </button>
+                    )}
+                  </article>
                 );
               })}
             </div>
@@ -609,7 +514,11 @@ export default function ShopClient({
               pages > 1 && (
                 <div className="mt-8">
                   <Pagination page={page} pages={pages} total={total} limit={paginationLimit}
-                    onPage={(p) => { setPage(p); fetchBooks(p, false); }} />
+                    onPage={(p) => {
+                      setPage(p); fetchBooks(p, false);
+                      const el = document.getElementById("shop-books-top");
+                      if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 72, behavior: "instant" });
+                    }} />
                 </div>
               )
             ) : (
@@ -628,28 +537,14 @@ export default function ShopClient({
 
             {/* Sign-in CTA */}
             {!session && (
-              <div className="mt-10 flex items-center gap-5 bg-gradient-to-r from-amber-50 to-orange-50
-                border border-amber-200 rounded-2xl p-6 shadow-sm">
-                <div className="w-12 h-12 bg-gradient-to-br from-amber-400 to-orange-500 rounded-2xl
-                  flex items-center justify-center flex-shrink-0 shadow-md shadow-amber-200">
-                  <ShoppingBag className="w-6 h-6 text-white" />
+              <div className={`mt-14 flex flex-col items-center justify-between gap-4 rounded-xl p-6 sm:flex-row sm:p-8 ${theme.ctaBg}`}>
+                <div>
+                  <h3 className="text-lg font-bold text-white">{t("readyToBuy")}</h3>
+                  <p className="mt-1 text-sm text-white/75">{t("signInPrompt")}</p>
                 </div>
-                <div className="flex-1 min-w-0">
-                  <p className="font-extrabold text-amber-900 text-base">{t("readyToBuy")}</p>
-                  <p className="text-sm text-amber-700 mt-0.5">
-                    <Link href={`/${locale}/member/login`}
-                      className="font-bold underline underline-offset-2 hover:text-amber-900 transition-colors">
-                      {t("signIn")}
-                    </Link>{" "}{t("signInPrompt")}
-                  </p>
-                </div>
-                <Link
-                  href={`/${locale}/member/login`}
-                  className="hidden sm:flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500
-                    text-white text-sm font-semibold hover:bg-amber-600 active:scale-95
-                    transition-all duration-150 shadow-sm flex-shrink-0">
-                  <ShoppingCart className="w-4 h-4" />
-                  {t("signInToBuy")}
+                <Link href={`/${locale}/member/login`}
+                  className="flex h-11 flex-shrink-0 items-center gap-2 rounded-lg bg-white px-5 text-sm font-semibold text-gray-800 transition-colors hover:bg-gray-50">
+                  <LogIn className="h-4 w-4" />{t("signIn")}
                 </Link>
               </div>
             )}

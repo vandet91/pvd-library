@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { sendTelegram, tg } from "@/lib/telegram";
+import { sendTelegram } from "@/lib/telegram";
+import { botTexts, esc, memberLanguage, saveMemberLanguage, TAGS } from "@/lib/bot-texts";
+import { getEnabledLocales } from "@/lib/get-enabled-locales";
+import { formatOrderDate } from "@/lib/order-date";
+import { formatPrice } from "@/lib/price-format";
 
 /* ── Telegram update types (minimal) ───────────────────────────────────── */
-interface TgUser    { id: number; first_name: string; username?: string }
+interface TgUser    { id: number; first_name: string; username?: string; language_code?: string }
 interface TgChat    { id: number }
 interface TgMessage { message_id: number; from?: TgUser; chat: TgChat; text?: string }
 interface TgUpdate  { update_id: number; message?: TgMessage }
@@ -32,37 +36,35 @@ export async function POST(request: NextRequest) {
 
   const chatId = message.chat.id;
   const text   = message.text.trim();
+  const done   = () => NextResponse.json({ ok: true });
+
+  // Answer in the member's language, or else the one their Telegram app is set to
+  const member = await prisma.member.findUnique({ where: { telegramChatId: String(chatId) } });
+  const { t, orders: to, shop, locale } = await botTexts(
+    (member && await memberLanguage(member.id)) ?? message.from?.language_code?.split("-")[0] ?? "en",
+  );
+  const reply = (html: string) => sendTelegram(chatId, html);
 
   /* ── Link account helper (used by /start and plain code) ── */
   async function linkWithCode(code: string) {
-    const member = await prisma.member.findFirst({
+    const owner = await prisma.member.findFirst({
       where: {
         telegramLinkCode:   code,
         telegramLinkExpiry: { gt: new Date() },
       },
     });
 
-    if (!member) {
-      await sendTelegram(chatId,
-        `❌ <b>Invalid or expired code.</b>\n\nThe code may have expired (valid for 30 minutes) or was already used.\n\n` +
-        `Please go to your <b>Account page</b> on the library website, click <b>"Link Telegram Account"</b> to generate a fresh code, then send it here.\n\n` +
-        `Your chat ID: <code>${chatId}</code>`,
-      );
+    if (!owner) {
+      await reply(t.markup("invalidCode", { ...TAGS, chatId: String(chatId) }));
       return;
     }
-
-    const existing = await prisma.member.findUnique({
-      where: { telegramChatId: String(chatId) },
-    });
-    if (existing && existing.id !== member.id) {
-      await sendTelegram(chatId,
-        `⚠️ This Telegram account is already linked to another library membership.`,
-      );
+    if (member && member.id !== owner.id) {
+      await reply(t("alreadyLinked"));
       return;
     }
 
     await prisma.member.update({
-      where: { id: member.id },
+      where: { id: owner.id },
       data: {
         telegramChatId:     String(chatId),
         telegramLinkedAt:   new Date(),
@@ -71,150 +73,128 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    await sendTelegram(chatId, tg.linked(member.name));
+    // The language was saved on the website when they asked for the code
+    const own = await botTexts(await memberLanguage(owner.id) ?? locale);
+    await reply(own.t.markup("linked", { ...TAGS, name: esc(owner.name) }));
   }
 
   /* ── /start [code] — link account ── */
   if (text.startsWith("/start")) {
     const code = text.split(/\s+/)[1]?.trim();
-
-    if (!code) {
-      await sendTelegram(chatId,
-        `👋 <b>Welcome to PVD Library Bot!</b>\n\nTo link your library account:\n1. Go to your <b>My Profile</b> page on the library website\n2. Click <b>"Link Telegram"</b>\n3. Send the 6-digit code you receive here\n\nType /help for more info.`,
-      );
-      return NextResponse.json({ ok: true });
-    }
-
-    await linkWithCode(code);
-    return NextResponse.json({ ok: true });
+    if (code) await linkWithCode(code);
+    else await reply(t.markup("welcome", TAGS));
+    return done();
   }
 
   /* ── Plain 6-digit code — member typed it manually ── */
   if (/^\d{6}$/.test(text)) {
     await linkWithCode(text);
-    return NextResponse.json({ ok: true });
+    return done();
+  }
+
+  /* ── /help ── */
+  if (text === "/help") {
+    await reply(t.markup("help", TAGS));
+    return done();
+  }
+
+  const picked = text.match(/^\/lang_([a-z]{2,5})(?:_([A-Z]{2}))?$/);
+  if (!picked && !["/myloans", "/status", "/myorders", "/language"].includes(text)) {
+    await reply(t("unknown"));
+    return done();
+  }
+
+  /* ── Everything below is about the member's own account ── */
+  if (!member) {
+    await reply(t.markup("notLinked", TAGS));
+    return done();
+  }
+
+  /* ── /language and /lang_xx — choose the bot's language ── */
+  if (picked || text === "/language") {
+    const code = picked && [picked[1], picked[2]].filter(Boolean).join("-");
+    if (code && await saveMemberLanguage(member, code)) {
+      await reply((await botTexts(code)).t("languageSaved"));
+    } else {
+      const choices = (await getEnabledLocales()).map((l) => `/lang_${l.code.replace("-", "_")} — ${esc(l.nativeLabel)}`);
+      await reply(`${t.markup("chooseLanguage", TAGS)}\n\n${choices.join("\n")}`);
+    }
+    return done();
   }
 
   /* ── /myloans — list active loans ── */
   if (text === "/myloans") {
-    const member = await prisma.member.findUnique({
-      where: { telegramChatId: String(chatId) },
-    });
-    if (!member) {
-      await sendTelegram(chatId, `❌ Your Telegram is not linked to a library account.\n\nVisit your profile page and click <b>"Link Telegram"</b>.`);
-      return NextResponse.json({ ok: true });
-    }
-
     const loans = await prisma.loan.findMany({
       where:   { memberId: member.id, status: { in: ["ACTIVE", "OVERDUE"] } },
       include: { book: { select: { title: true } } },
       orderBy: { dueDate: "asc" },
     });
-
     if (loans.length === 0) {
-      await sendTelegram(chatId, `📚 You have no active loans right now.`);
-      return NextResponse.json({ ok: true });
+      await reply(t("noLoans"));
+      return done();
     }
 
     const now   = new Date();
     const lines = loans.map((l, i) => {
-      const due     = l.dueDate.toLocaleDateString();
       const overdue = l.dueDate < now;
-      const flag    = overdue ? "⚠️" : "📖";
-      return `${flag} ${i + 1}. <i>${l.book.title}</i>\n   Due: <b>${due}</b>${overdue ? " — OVERDUE" : ""}`;
+      const due     = t.markup(overdue ? "loanOverdue" : "loanDue", { ...TAGS, date: formatOrderDate(l.dueDate, locale) });
+      return `${overdue ? "⚠️" : "📖"} ${i + 1}. <i>${esc(l.book.title)}</i>\n   ${due}`;
     });
-
-    await sendTelegram(chatId, `📚 <b>Your Active Loans</b>\n\n${lines.join("\n\n")}`);
-    return NextResponse.json({ ok: true });
+    await reply(`${t.markup("yourLoans", TAGS)}\n\n${lines.join("\n\n")}`);
+    return done();
   }
 
   /* ── /status — membership info ── */
   if (text === "/status") {
-    const member = await prisma.member.findUnique({
-      where: { telegramChatId: String(chatId) },
-    });
-    if (!member) {
-      await sendTelegram(chatId, `❌ Your Telegram is not linked to a library account.\n\nVisit your profile page and click <b>"Link Telegram"</b>.`);
-      return NextResponse.json({ ok: true });
-    }
-
     const [activeLoans, unpaidFines] = await Promise.all([
       prisma.loan.count({ where: { memberId: member.id, status: { in: ["ACTIVE", "OVERDUE"] } } }),
       prisma.fine.aggregate({ where: { memberId: member.id, status: "UNPAID" }, _sum: { amount: true } }),
     ]);
-
-    const expiry  = member.expireDate ? member.expireDate.toLocaleDateString() : "Never";
-    const fineAmt = unpaidFines._sum.amount ?? 0;
-
-    await sendTelegram(chatId,
-      `👤 <b>Membership Status</b>\n\n` +
-      `Name: <b>${member.name}</b>\n` +
-      `ID: <code>${member.memberId}</code>\n` +
-      `Status: <b>${member.isActive ? "✅ Active" : "❌ Inactive"}</b>\n` +
-      `Expires: <b>${expiry}</b>\n\n` +
-      `Active loans: <b>${activeLoans}</b>\n` +
-      `Outstanding fines: <b>$${Number(fineAmt).toFixed(2)}</b>`,
-    );
-    return NextResponse.json({ ok: true });
+    await reply(t.markup("status", {
+      ...TAGS,
+      name:    esc(member.name),
+      id:      esc(member.memberId),
+      active:  member.isActive ? `✅ ${t("active")}` : `❌ ${t("inactive")}`,
+      expires: member.expireDate ? formatOrderDate(member.expireDate, locale) : t("never"),
+      loans:   activeLoans,
+      fines:   `$${Number(unpaidFines._sum.amount ?? 0).toFixed(2)}`,
+    }));
+    return done();
   }
 
   /* ── /myorders — list recent sale orders ── */
-  if (text === "/myorders") {
-    const member = await prisma.member.findUnique({
-      where: { telegramChatId: String(chatId) },
-    });
-    if (!member) {
-      await sendTelegram(chatId, `❌ Your Telegram is not linked to a library account.\n\nVisit your profile page and click <b>"Link Telegram"</b>.`);
-      return NextResponse.json({ ok: true });
-    }
-
-    const orders = await prisma.saleOrder.findMany({
-      where:   { memberId: member.id },
-      orderBy: { createdAt: "desc" },
-      take:    5,
-      include: { items: { select: { id: true } } },
-    });
-
-    if (orders.length === 0) {
-      await sendTelegram(chatId, `🛒 You have no book orders yet.\n\nVisit the library shop on the website to browse books for sale.`);
-      return NextResponse.json({ ok: true });
-    }
-
-    const statusEmoji: Record<string, string> = {
-      PENDING_PAYMENT:   "⏳",
-      PAYMENT_SUBMITTED: "📤",
-      PAYMENT_CONFIRMED: "✅",
-      PREPARING:         "📦",
-      READY_FOR_PICKUP:  "🎉",
-      SHIPPED:           "🚚",
-      DELIVERED:         "📬",
-      COMPLETED:         "🎊",
-      CANCELLED:         "❌",
-      RETURN_REQUESTED:  "↩️",
-      RETURNED:          "📮",
-      REFUNDED:          "💰",
-    };
-
-    const lines = orders.map((o) => {
-      const emoji  = statusEmoji[o.status] ?? "📋";
-      const date   = o.createdAt.toLocaleDateString();
-      const status = o.status.replace(/_/g, " ");
-      return `${emoji} <code>${o.orderNumber}</code>\n   <i>${status}</i> · ${o.items.length} item${o.items.length !== 1 ? "s" : ""} · ${o.currency} ${o.total.toFixed(2)}\n   Ordered: ${date}`;
-    });
-
-    await sendTelegram(chatId, `🛒 <b>Your Recent Orders</b>\n\n${lines.join("\n\n")}\n\nVisit the library website to view full details or take action.`);
-    return NextResponse.json({ ok: true });
+  const orders = await prisma.saleOrder.findMany({
+    where:   { memberId: member.id },
+    orderBy: { createdAt: "desc" },
+    take:    5,
+    include: { items: { select: { id: true } } },
+  });
+  if (orders.length === 0) {
+    await reply(t("noOrders"));
+    return done();
   }
 
-  /* ── /help ── */
-  if (text === "/help") {
-    await sendTelegram(chatId, tg.help());
-    return NextResponse.json({ ok: true });
-  }
+  const statusEmoji: Record<string, string> = {
+    PENDING_PAYMENT:   "⏳",
+    PAYMENT_SUBMITTED: "📤",
+    PAYMENT_CONFIRMED: "✅",
+    PREPARING:         "📦",
+    READY_FOR_PICKUP:  "🎉",
+    SHIPPED:           "🚚",
+    DELIVERED:         "📬",
+    COMPLETED:         "🎊",
+    CANCELLED:         "❌",
+    RETURN_REQUESTED:  "↩️",
+    RETURNED:          "📮",
+    REFUNDED:          "💰",
+  };
 
-  /* ── Unknown command ── */
-  await sendTelegram(chatId,
-    `🤔 I didn't understand that. Type /help to see available commands.`,
-  );
-  return NextResponse.json({ ok: true });
+  const lines = orders.map((o) => {
+    const emoji  = statusEmoji[o.status] ?? "📋";
+    const count  = to("items", { count: o.items.length });
+    const placed = shop("placedOn", { date: formatOrderDate(o.createdAt, locale) });
+    return `${emoji} <code>${o.orderNumber}</code>\n   <i>${shop(`status_${o.status}`)}</i> · ${count} · ${formatPrice(o.total, o.currency)}\n   ${placed}`;
+  });
+  await reply(`🛒 <b>${to("recentOrders")}</b>\n\n${lines.join("\n\n")}\n\n${to("seeWebsite")}`);
+  return done();
 }

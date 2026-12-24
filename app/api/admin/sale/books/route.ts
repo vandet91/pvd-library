@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { can } from "@/lib/rbac";
+import { BUYABLE_COPY } from "@/lib/sale-orders";
 
 /**
  * GET /api/admin/sale/books?q=...
@@ -19,7 +20,7 @@ export async function GET(request: NextRequest) {
   // Find FOR_SALE copies, optionally filtered by a search term on their book
   const copies = await prisma.bookCopy.findMany({
     where: {
-      status: "FOR_SALE",
+      ...BUYABLE_COPY,
       // Exclude copies already in a cart (saleCartItem exists)
       saleCartItem: null,
       ...(q && {

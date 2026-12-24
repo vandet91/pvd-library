@@ -60,6 +60,7 @@ const DEFAULTS: Record<string, string> = {
   BOOK_SALE_DELIVERY_ENABLED:        "true",
   BOOK_SALE_PICKUP_ENABLED:          "true",
   BOOK_SALE_RETURN_WINDOW_DAYS:      "7",
+  BOOK_SALE_UNPAID_HOURS:            "24",    // cancel unpaid bank-transfer orders after X hours; 0 = never
   BOOK_SALE_CART_HOLD_MINUTES:       "60",    // reserve copy in cart for X minutes
   // Bank / QR payment details shown to members at checkout
   BOOK_SALE_BANK_NAME:               "",      // e.g. "ABA Bank"

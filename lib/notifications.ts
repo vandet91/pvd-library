@@ -5,18 +5,21 @@ import {
   overdueTemplate,
   reservationReadyTemplate,
 } from "@/lib/email-templates";
-import { calculateFine } from "@/lib/utils";
-import { sendTelegram, tg, TELEGRAM_ENABLED } from "@/lib/telegram";
+import { lateFine } from "@/lib/late-fines";
+import { botTexts, memberLanguage } from "@/lib/bot-texts";
+import { memberMessage, type MemberMessage } from "@/lib/member-messages";
+import { sendTelegram, TELEGRAM_ENABLED } from "@/lib/telegram";
 import type { NotificationType } from "@prisma/client";
 
 /* ── Telegram helper ─────────────────────────────────────────── */
 async function tryTelegram(
-  chatId: string | null | undefined,
-  text:   string,
-  result: SendResult,
+  member:  { id: string; name: string; telegramChatId: string | null },
+  message: MemberMessage,
+  result:  SendResult,
 ): Promise<boolean> {
-  if (!TELEGRAM_ENABLED || !chatId) return false;
-  const r = await sendTelegram(chatId, text);
+  if (!TELEGRAM_ENABLED || !member.telegramChatId) return false;
+  const texts = await botTexts(await memberLanguage(member.id) ?? "en");
+  const r = await sendTelegram(member.telegramChatId, memberMessage(texts, member.name, message));
   if (r.ok) { result.sent++; return true; }
   // Don't count as failed — fall through to email
   return false;
@@ -113,8 +116,8 @@ export async function notifyDueSoon(daysBefore = 3): Promise<SendResult> {
     }
     // Try Telegram first, fall back to email
     const tgSent = await tryTelegram(
-      loan.member.telegramChatId,
-      tg.dueSoon(loan.member.name, loan.book.title, loan.dueDate, daysBefore),
+      loan.member,
+      { type: "dueSoon", book: loan.book.title, due: loan.dueDate, days: daysBefore },
       result,
     );
     if (!tgSent) {
@@ -133,7 +136,7 @@ export async function notifyDueSoon(daysBefore = 3): Promise<SendResult> {
 }
 
 /* ── 2. Overdue ──────────────────────────────────────────────── */
-export async function notifyOverdue(finePerDay = 0.25): Promise<SendResult> {
+export async function notifyOverdue(): Promise<SendResult> {
   const result: SendResult = { sent: 0, skipped: 0, failed: 0, errors: [] };
   const now = new Date();
 
@@ -142,18 +145,21 @@ export async function notifyOverdue(finePerDay = 0.25): Promise<SendResult> {
       status:  { in: ["ACTIVE", "OVERDUE"] },
       dueDate: { lt: now },
     },
-    include: { member: true, book: { select: { title: true } } },
+    include: { member: true, book: { select: { title: true, materialType: true } } },
   });
 
   for (const loan of loans) {
     if (await alreadyNotifiedToday({ type: "OVERDUE", memberId: loan.memberId, loanId: loan.id })) {
       result.skipped++; continue;
     }
-    const { daysLate, amount } = calculateFine(loan.dueDate, now, finePerDay);
+    // The same sum as when the book is returned, so the member is told what they would really pay
+    const { daysLate, amount } = await lateFine(loan, now);
+    // The library hasn't been open since the due date: a return would still count as on time
+    if (daysLate === 0) { result.skipped++; continue; }
     // Try Telegram first, fall back to email
     const tgSent = await tryTelegram(
-      loan.member.telegramChatId,
-      tg.overdue(loan.member.name, loan.book.title, daysLate, amount),
+      loan.member,
+      { type: "overdue", book: loan.book.title, days: daysLate, fine: amount },
       result,
     );
     if (!tgSent) {
@@ -191,8 +197,8 @@ export async function notifyReservationReady(): Promise<SendResult> {
 
     // Try Telegram first, fall back to email
     const tgSent = await tryTelegram(
-      r.member.telegramChatId,
-      tg.reservationReady(r.member.name, r.book.title, r.expiresAt),
+      r.member,
+      { type: "reservationReady", book: r.book.title, expires: r.expiresAt },
       result,
     );
     if (!tgSent) {
@@ -231,8 +237,8 @@ export async function notifyMembershipExpiring(daysBefore = 7): Promise<SendResu
   for (const member of members) {
     if (!member.expireDate) continue;
     await tryTelegram(
-      member.telegramChatId,
-      tg.membershipExpiring(member.name, member.expireDate, daysBefore),
+      member,
+      { type: "membershipExpiring", expires: member.expireDate, days: daysBefore },
       result,
     );
   }
@@ -242,10 +248,9 @@ export async function notifyMembershipExpiring(daysBefore = 7): Promise<SendResu
 /* ── Run all ─────────────────────────────────────────────────── */
 export async function runAllNotifications() {
   // Resolve settings once so each pass uses the same values
-  const [enabled, daysBeforeRow, fineRow, tgEnabledRow, tgExpiryDaysRow] = await Promise.all([
+  const [enabled, daysBeforeRow, tgEnabledRow, tgExpiryDaysRow] = await Promise.all([
     prisma.settings.findUnique({ where: { key: "NOTIFICATIONS_ENABLED" } }),
     prisma.settings.findUnique({ where: { key: "DUE_SOON_DAYS" } }),
-    prisma.settings.findUnique({ where: { key: "FINE_PER_DAY" } }),
     prisma.settings.findUnique({ where: { key: "TELEGRAM_NOTIFICATIONS_ENABLED" } }),
     prisma.settings.findUnique({ where: { key: "TELEGRAM_MEMBERSHIP_EXPIRY_DAYS" } }),
   ]);
@@ -255,13 +260,12 @@ export async function runAllNotifications() {
   }
 
   const daysBefore       = Number(daysBeforeRow?.value ?? 3);
-  const finePerDay       = Number(fineRow?.value ?? process.env.FINE_PER_DAY ?? 0.25);
   const tgEnabled        = tgEnabledRow?.value !== "false";
   const tgExpiryDays     = Number(tgExpiryDaysRow?.value ?? 7);
 
   const [dueSoon, overdue, reservationReady, membershipExpiring] = await Promise.all([
     notifyDueSoon(daysBefore),
-    notifyOverdue(finePerDay),
+    notifyOverdue(),
     notifyReservationReady(),
     tgEnabled ? notifyMembershipExpiring(tgExpiryDays) : Promise.resolve({ sent: 0, skipped: 0, failed: 0, errors: [] }),
   ]);

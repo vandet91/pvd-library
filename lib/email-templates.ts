@@ -57,9 +57,9 @@ export function dueSoonTemplate({ memberName, bookTitle, dueDate, daysLeft }: {
 export function overdueTemplate({ memberName, bookTitle, dueDate, daysLate, fineAmount }: {
   memberName: string; bookTitle: string; dueDate: Date | string; daysLate: number; fineAmount: number;
 }) {
-  const subject = `Overdue: "${bookTitle}" was due ${daysLate} day${daysLate !== 1 ? "s" : ""} ago`;
+  const subject = `Overdue: "${bookTitle}" is ${daysLate} day${daysLate !== 1 ? "s" : ""} late`;
   const html = shell({
-    preheader: `Please return as soon as possible · Fine: $${fineAmount.toFixed(2)}`,
+    preheader: fineAmount > 0 ? `Please return as soon as possible · Fine: $${fineAmount.toFixed(2)}` : "Please return as soon as possible",
     accent: "#ef4444,#b91c1c",
     icon: "⚠️ Book overdue",
     body: `
@@ -69,9 +69,9 @@ export function overdueTemplate({ memberName, bookTitle, dueDate, daysLate, fine
         ${loanRow("Book", bookTitle)}
         ${loanRow("Was due", fmtDate(dueDate))}
         ${loanRow("Days late", `<span style="color:#b91c1c;font-weight:600;">${daysLate}</span>`)}
-        ${loanRow("Current fine", `<span style="color:#b91c1c;font-weight:600;">$${fineAmount.toFixed(2)}</span>`)}
+        ${fineAmount > 0 ? loanRow("Current fine", `<span style="color:#b91c1c;font-weight:600;">$${fineAmount.toFixed(2)}</span>`) : ""}
       </div>
-      <p style="margin:0 0 8px;color:#6b7280;">The fine continues to accrue daily until the book is returned. Please visit the library at your earliest convenience.</p>
+      <p style="margin:0 0 8px;color:#6b7280;">${fineAmount > 0 ? "The fine continues to accrue daily until the book is returned. " : ""}Please visit the library at your earliest convenience.</p>
     `,
   });
   return { subject, html };

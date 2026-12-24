@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { can } from "@/lib/rbac";
-import { calculateFineWithCalendar } from "@/lib/calendar";
+import { lateFine } from "@/lib/late-fines";
 import { logActivity, actorFromSession, Actions } from "@/lib/activity-log";
-import { notifyMember, tg } from "@/lib/telegram";
+import { tellMember } from "@/lib/member-messages";
 import { checkRenewal, applyRenewal, RENEWAL_INCLUDE } from "@/lib/loan-renewal";
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -19,14 +19,12 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     // returnBranchId: the branch receiving this return — copy floats to that branch (Option B).
     const returnBranchId = (body.returnBranchId as string | undefined) || null;
 
-    const loan = await prisma.loan.findUnique({ where: { id }, include: { book: true } });
+    const loan = await prisma.loan.findUnique({ where: { id }, include: { book: true, member: { select: { memberType: true } } } });
     if (!loan) return NextResponse.json({ error: "Loan not found" }, { status: 404 });
     if (loan.status === "RETURNED") return NextResponse.json({ error: "Already returned" }, { status: 400 });
 
     const returnDate = new Date();
-    const fineRow    = await prisma.settings.findUnique({ where: { key: "FINE_PER_DAY" } });
-    const finePerDay = parseFloat(fineRow?.value ?? process.env.FINE_PER_DAY ?? "0.25");
-    const { daysLate, amount } = await calculateFineWithCalendar(loan.dueDate, returnDate, finePerDay);
+    const { daysLate, amount } = await lateFine(loan, returnDate);
 
     const updatedLoan = await prisma.$transaction(async (tx) => {
       const updated = await tx.loan.update({
@@ -50,8 +48,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         // Upsert the LATE_FEE fine — preserve any REPLACEMENT fine that may already exist
         const existingLateFee = await tx.fine.findFirst({ where: { loanId: id, type: "LATE_FEE" } });
         if (existingLateFee) {
-          await tx.fine.update({ where: { id: existingLateFee.id }, data: { amount, daysLate } });
-        } else {
+          // One that was already paid or waived stays as it was settled
+          if (existingLateFee.status === "UNPAID")
+            await tx.fine.update({ where: { id: existingLateFee.id }, data: { amount, daysLate } });
+        } else if (amount > 0) {
           await tx.fine.create({ data: { loanId: id, memberId: loan.memberId, amount, daysLate, type: "LATE_FEE" } });
         }
       }
@@ -66,13 +66,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         memberName: updatedLoan.member.name,
         bookTitle:  updatedLoan.book.title,
         daysLate,
-        fineAmount: daysLate > 0 ? amount : 0,
+        fineAmount: amount,
       },
     });
-    notifyMember(
-      updatedLoan.memberId,
-      tg.returned(updatedLoan.member.name, updatedLoan.book.title, daysLate > 0 ? amount : undefined),
-    ).catch(() => {});
+    void tellMember(updatedLoan.member, { type: "returned", book: updatedLoan.book.title, daysLate, fine: amount });
     return NextResponse.json(updatedLoan);
   }
 
@@ -159,7 +156,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         entityName: loan.book.title,
         detail:     { replacementAmount },
       });
-      notifyMember(loan.memberId, tg.lostBook(updatedLoan?.member?.name ?? "", loan.book.title, replacementAmount)).catch(() => {});
+      void tellMember(updatedLoan?.member, { type: "lost", book: loan.book.title, cost: replacementAmount });
       return NextResponse.json(updatedLoan);
     } catch (err) {
       console.error("[mark-lost] transaction failed:", err);
@@ -183,10 +180,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       entityName: `${updated.book.title} — ${updated.member.name}`,
       detail:     { renewalCount: updated.renewalCount, newDueDate: updated.dueDate },
     });
-    notifyMember(
-      updated.memberId,
-      tg.renewed(updated.member.name, updated.book.title, updated.dueDate, updated.renewalCount),
-    ).catch(() => {});
+    void tellMember({ id: updated.memberId, name: updated.member.name }, { type: "renewed", book: updated.book.title, due: updated.dueDate, count: updated.renewalCount });
     return NextResponse.json(updated);
   }
 
