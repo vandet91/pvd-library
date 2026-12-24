@@ -142,12 +142,13 @@ Open [http://localhost:3000](http://localhost:3000)
 2. Go to **Admin → Settings** and configure:
    - Library name and default language
    - Loan duration and max loans per member
-   - Fine rate per day
+   - Whether late fines are on, and the fine rate per day
    - Reservation expiry days
    - Whether members may register or renew loans online (both off by default)
-3. Go to **Admin → Circulation Rules** if loan limits differ by member type, material or branch, and **Admin → Calendar** to enter opening hours and closed days
+3. Go to **Admin → Circulation Rules** if loan limits or fine rates differ by member type, material or branch, and **Admin → Calendar** to enter opening hours and closed days
 4. Go to **Admin → Notifications** to enable email/Telegram reminders
-5. Go to **Admin → Taxonomy** to add your own categories, publishers, and shelf locations
+5. If you use the bookstore, turn it on in **Admin → Settings** and set the bank details, delivery and tax, and how many hours an order may stay unpaid (24 by default, `0` = never cancel)
+6. Go to **Admin → Taxonomy** to add your own categories, publishers, and shelf locations
 
 ---
 
@@ -214,9 +215,21 @@ Use the `https://xxxx.ngrok.io` URL as your webhook URL in Step 3.
 ### How members link their account
 
 1. Member goes to **My Account** → **Connect Telegram**
-2. Clicks **Link Telegram Account** → receives a 6-digit code
-3. Opens the bot link (or searches `@pvdlibrary_bot`) and sends the code
+2. Clicks **Link Telegram account** → gets a QR code and a 6-digit code, valid for 30 minutes
+3. Scans the QR code, or opens the bot (`@pvdlibrary_bot`) and sends the code
 4. Bot confirms the link — they will now receive automatic notifications
+
+### Bot commands and language
+
+| Command | What it does |
+|---------|--------------|
+| `/myloans` | Current loans and due dates |
+| `/myorders` | Latest bookstore orders |
+| `/status` | Membership, loans and unpaid fines |
+| `/language` | Choose the language of the bot's messages |
+| `/help` | List the commands |
+
+Members get messages in the website language they used when linking or when placing an order, until they pick another with `/language`. The choice is kept in the activity log, so clearing the log puts everyone back to English until they choose again. Members who linked before this feature existed also start in English. Staff alerts are always in English.
 
 ---
 
@@ -232,6 +245,10 @@ Set `CRON_SECRET` in `.env`, restart the app, then add a crontab entry on the se
 
 An admin can also run it by hand from **Admin → Notifications**.
 
+Overdue reminders count days and fines exactly as a return would, so none is sent until the library has been open for a day after the due date. Members with Telegram get the message there; if that fails, it goes by email. Membership-expiry reminders go by Telegram only.
+
+Unpaid bookstore orders need no scheduler: the running app checks them every 5 minutes.
+
 ---
 
 ## 8. Database Utilities
@@ -240,7 +257,7 @@ An admin can also run it by hand from **Admin → Notifications**.
 npm run db:studio       # Open Prisma Studio (visual DB browser)
 npm run db:backup       # Back up to backups/<timestamp>/ (JSON, plus SQL if pg_dump is installed)
 npm run db:restore -- backups/<timestamp>   # Restore — OVERWRITES the current database
-npm run db:cleanup      # Mark overdue loans, expire reservations and memberships
+npm run db:cleanup      # Mark overdue loans, create missing late fines, expire reservations and memberships
 npm run db:cleanup -- --dry-run             # Show what cleanup would change
 npm run db:health       # Check database integrity
 npm run db:export       # Export data to CSV/Excel
@@ -255,8 +272,12 @@ npm run db:export       # Export data to CSV/Excel
 | `relation does not exist` | Run `npm run db:push` |
 | `connect ECONNREFUSED` | Start PostgreSQL |
 | `NEXTAUTH_SECRET not set` | Add secret to `.env` |
-| Telegram: `Failed to load status` | Check server logs — likely DB or auth issue |
-| Telegram: bot ignores code | Send the 6-digit code as plain text or use the deep link |
+| Telegram: "Couldn't load your Telegram status" | Check server logs — likely DB or auth issue |
+| Telegram: bot says the code doesn't work | Codes last 30 minutes and work once — get a new one from **My Account** |
+| Telegram: bot never answers | Check `getWebhookInfo` (Section 6) and that `secret_token` matches `TELEGRAM_WEBHOOK_SECRET` |
+| Telegram messages are in the wrong language | The member sends `/language` to the bot |
+| Orders are cancelled by themselves | They were unpaid too long — change the hours in **Settings**, or set `0` |
+| No late fines are charged | Turn on fines in **Settings** and check the rate in the matching **Circulation Rule** (0 = no fine) |
 | No reminders are sent | Schedule `/api/cron/notifications` (Section 7) and check **Admin → Notifications** |
 | Members see "Ask at the desk to renew" | Online renewal is off — turn it on in **Settings → Online renewal** |
 | Google login fails | Check redirect URI matches exactly in Google Console |

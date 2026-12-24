@@ -113,7 +113,7 @@ For email, Google login, AI, Telegram and scheduled reminders, see [SETUP.md](SE
 **Daily work**
 - **Dashboard** — stats, loan chart, alerts, quick actions
 - **Circulation** — issue / return with barcode scan, batch loans, overdue alerts
-  - HOME loans: quota-enforced, renewals, fines when overdue
+  - HOME loans: quota-enforced, renewals, late fines (if enabled) for each day the library was open
   - IN_LIBRARY loans (read on site): separate from the HOME quota, no fines
 - **Reservations** — approval queue, copy assignment, hold-shelf location
 - **Members** — CRUD, import / export, membership expiry, restrictions, incidents, printable cards
@@ -127,7 +127,7 @@ For email, Google login, AI, Telegram and scheduled reminders, see [SETUP.md](SE
 - **Processing queue**, **barcodes**, **baskets** (batch actions on a group of books)
 - **Acquisitions** — vendors, purchase orders, receiving; plus demand intelligence
 - **Stock** — receive, deploy, transfer between branches; **inventory** stock-takes
-- **Sale orders** — optional bookstore with online orders and counter sales
+- **Sale orders** — optional bookstore with online orders and counter sales; unpaid bank-transfer orders are cancelled automatically
 
 **Management**
 - **Reports** — analytics, 30+ ready-made reports, and read-only SQL (Admin)
@@ -147,13 +147,23 @@ Press **Ctrl+K** (or ⌘K) anywhere in the admin area for quick search. The side
 - **Shareable links** — `/en/discover?book=…`, `?q=…` and `?category=…` open the same view for anyone
 - **My Account** — digital library card with barcode, reading stats, next due date, fines, Telegram link
 - **My Loans** — current and past loans, due dates as a calendar file, and online renewal if enabled
-- **E-Library**, **book requests**, **reservations**, **fines**
-- **Shop** — cart, checkout and payment proof, when the bookstore is enabled
+- **E-Library** — filter by type; PDF reader with light, sepia, grey and night paper, page / two-page / scroll layouts, and it remembers your page on that device; EPUBs download
+- **Book requests**, **reservations**, **fines**
+- **Shop** — cart, checkout, payment proof and order tracking, when the bookstore is enabled
+- **Telegram bot** — loan, reservation, membership and order messages in the member's language; commands `/myloans`, `/myorders`, `/status`, `/language`, `/help`
 - **Self-registration** — off by default, with optional staff approval
 
 ### Online renewal
 
 Off by default: members are told to ask at the desk. Turn it on in **Settings → Online renewal** (`MEMBER_SELF_RENEW`). Members then can't renew a loan that is overdue, in-library only or at its renewal limit, or when their account is restricted or someone else is waiting for the book. Staff renewals at the desk follow the same **Circulation Rules**, but staff may override restrictions and waiting lists.
+
+### Late fines
+
+A late fine is the daily rate × the days the library was open since the due date. The rate comes from the matching **Circulation Rule**, else from Settings. To charge fines, turn on **Fines Enabled** in Settings *and* check the rate in each rule: a rule with a rate of 0 overrides Settings. In-library loans are never fined. Returns, reminders, **Reset Active Fines** and the database cleanup all use the same calculation.
+
+### Unpaid orders
+
+Online bank-transfer orders without a payment proof are cancelled after 24 hours, and their books go back on sale. Members with Telegram get one reminder when a quarter of the time is left. Change the time in **Settings** (`BOOK_SALE_UNPAID_HOURS`); `0` never cancels. Cash orders are not affected. This needs no scheduler: the running app checks every 5 minutes, starting when it boots.
 
 ---
 
@@ -175,6 +185,7 @@ Each role includes the ones below it. Borrower details are visible to staff only
 - All pages are under `app/[locale]/...` — routes are `/en/admin` or `/km/admin`
 - Available languages are the files in `messages/` (`en.json`, `km.json`, `fr.json`); names and flags come from `lib/locale-meta.ts`
 - Strings can be edited, or translated with AI, in **Admin → Translations**
+- Telegram messages to members also come from these files; staff alerts and emails are in English
 - Enabled locales stored in DB (`ENABLED_LOCALES` setting); English is always on
 - Locale switching uses `window.location.href` for reliability across all router states
 
@@ -196,7 +207,7 @@ Loan days, limits, renewals and fine rates below are fallbacks: a matching **Cir
 | Key | Default | Description |
 |---|---|---|
 | `DEFAULT_LOAN_DAYS` | 14 | Days until take-home loan is due |
-| `FINE_PER_DAY` | 0.50 | Fine rate in USD per overdue day |
+| `FINE_PER_DAY` | 0.50 | Fine rate in USD per open day late |
 | `FINES_ENABLED` | true | Turn all late fines on or off |
 | `MAX_RENEWALS` | 2 | Renewal limit per loan |
 | `MAX_LOANS_PER_MEMBER` | 3 | Active take-home loan quota |
@@ -205,6 +216,7 @@ Loan days, limits, renewals and fine rates below are fallbacks: a matching **Cir
 | `MEMBER_SELF_REGISTER` | false | Public sign-up for membership |
 | `MEMBER_ID_FORMAT` | MEM-{YYYY}-{RAND4} | Pattern for new member IDs |
 | `BOOK_SALE_ENABLED` | false | Bookstore / shop |
+| `BOOK_SALE_UNPAID_HOURS` | 24 | Hours before an unpaid bank-transfer order is cancelled; 0 = never |
 | `LIBRARY_NAME` | PVD Library | Shown in header and sidebar |
 | `LIBRARY_EMAIL` | — | Contact info |
 | `LIBRARY_PHONE` | — | Contact info |
@@ -271,9 +283,11 @@ pvd-library/
 ├── components/
 │   ├── admin/                  # Admin UI components (Sidebar, CommandPalette, BookForm, etc.)
 │   ├── member/                 # Library card, Telegram link
+│   ├── discover/               # Book and e-book cards
+│   ├── shop/                   # Shop layout, payment panel, order status
 │   └── shared/                 # Shared components (LanguageToggle, etc.)
 ├── context/                    # React context providers (logo, name, locales)
-├── lib/                        # Shared utilities (auth, prisma, rbac, loan-renewal, themes, …)
+├── lib/                        # Shared utilities (auth, prisma, rbac, loan-renewal, late-fines, themes, …)
 ├── i18n/                       # next-intl routing + request config
 ├── messages/                   # i18n strings (en.json, km.json, fr.json)
 ├── prisma/

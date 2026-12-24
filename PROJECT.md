@@ -52,6 +52,9 @@ lib/                # Shared utilities
   locale-meta.ts    # Names + flags for supported languages
   loan-renewal.ts   # Renewal policy shared by staff and members
   circulation-rules.ts # Resolves the loan rule for a member / material / branch
+  late-fines.ts     # The one late fine calculation
+  sale-orders.ts    # Bookstore rules; unpaid-orders.ts cancels unpaid orders
+  bot-texts.ts      # Telegram translations and each member's language
   themes.ts         # List of staff UI themes
   navigation.ts     # Locale-aware router (import from here, not next/navigation)
 
@@ -75,6 +78,8 @@ messages/
 - Reserve books, request new acquisitions
 - Member portal: digital library card, reading stats, loans with calendar export, fines, reservations
 - Online renewal when `MEMBER_SELF_RENEW` is `true` (off by default)
+- E-Library PDF reader: four paper colours, page / two-page / scroll layouts, remembers the page
+- Telegram bot in Khmer, French and English: reminders, order updates, `/myloans`, `/myorders`, `/status`, `/language`
 
 ### 2. Books
 - Full CRUD with ISBN lookup / AI enrichment
@@ -97,7 +102,9 @@ messages/
 - **Calendar** opening hours and closed days affect fines and batch-loan due dates
 
 ### 5. Fines
-- Auto-calculated at `FINE_PER_DAY` per overdue copy
+- Worked out on return in `lib/late-fines.ts`: rate from the matching Circulation Rule (else `FINE_PER_DAY`) × open days late
+- Nothing is charged when `FINES_ENABLED` is `false`, or on in-library loans
+- Overdue reminders, the fine reset and the database cleanup use the same calculation
 - Mark as paid, waive, batch operations
 
 ### 6. Reservations
@@ -118,7 +125,8 @@ Key routes: `POST /api/stock/receive`, `POST /api/stock/deploy`, `GET /api/stock
 ### 8. Sale Orders (Bookstore mode)
 - Enabled via `BOOK_SALE_ENABLED = true` in Settings
 - Cart → Order → Payment flow for FOR_SALE copies
-- Revenue and tax tracking
+- Unpaid bank-transfer orders are cancelled after `BOOK_SALE_UNPAID_HOURS` (24; 0 = never), with one Telegram reminder
+- Returns, refunds, counter sales; revenue and tax tracking
 
 ### 9. Reports
 Three tabs:
@@ -151,7 +159,8 @@ Three tabs:
 | Key | Default | Notes |
 |-----|---------|-------|
 | `DEFAULT_LOAN_DAYS` | 14 | |
-| `FINE_PER_DAY` | 0.50 | |
+| `FINE_PER_DAY` | 0.50 | Fallback when no Circulation Rule matches |
+| `FINES_ENABLED` | true | Turns all late fines on or off |
 | `MAX_RENEWALS` | 2 | |
 | `MAX_LOANS_PER_MEMBER` | 3 | |
 | `RESERVATION_EXPIRE_DAYS` | 7 | |
@@ -165,6 +174,7 @@ Three tabs:
 | `ENABLED_LOCALES` | all | JSON array; "en" always forced in |
 | `LIBRARY_LOGO` | "" | Via `/api/settings/logo` only |
 | `BOOK_SALE_ENABLED` | false | Enables bookstore/FOR_SALE mode |
+| `BOOK_SALE_UNPAID_HOURS` | 24 | Unpaid bank-transfer orders are cancelled after this; 0 = never |
 | `STOCK_CURRENCY` | USD | Currency for stock & sale panels |
 
 ### 11. Other Admin Tools
@@ -205,7 +215,7 @@ Three tabs:
 | ADMIN | Everything including SQL Query, User management |
 | LIBRARIAN | STAFF access plus books, stock, acquisitions, reports, circulation rules |
 | STAFF | Circulation, reservations, members, fines, processing, tasks, sale orders |
-| MEMBER | OPAC, own loans/fines |
+| MEMBER | OPAC, own loans, fines, requests and orders |
 
 `can(role, requiredRole)` in `lib/rbac.ts` — hierarchical check.
 

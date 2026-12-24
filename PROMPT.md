@@ -225,12 +225,25 @@ MemberRestriction: NONE | IN_LIBRARY_ONLY | SUSPENDED | BLOCKED | BLACKLISTED
 FineType:          LATE_FEE | REPLACEMENT | DAMAGED
 FineStatus:        UNPAID | PAID | WAIVED
 ReservationStatus: PENDING | APPROVED | READY | CANCELLED | FULFILLED | EXPIRED
-SaleOrderStatus:   PENDING_PAYMENT | PAYMENT_SUBMITTED | PAYMENT_CONFIRMED | PREPARING | READY_FOR_PICKUP | SHIPPED | DELIVERED | CANCELLED | REFUNDED
+SaleOrderStatus:   PENDING_PAYMENT | PAYMENT_SUBMITTED | PAYMENT_CONFIRMED | PREPARING | READY_FOR_PICKUP | SHIPPED | DELIVERED | COMPLETED | CANCELLED | RETURN_REQUESTED | RETURNED | REFUNDED
 MaterialType:      BOOK | MAGAZINE | JOURNAL | NEWSPAPER | DVD | AUDIO_CD | THESIS | MAP | OTHER
 AudienceLevel:     CHILDREN | YOUTH | ADULTS | UNSPECIFIED
-BookCondition:     EXCELLENT | GOOD | FAIR | POOR | DAMAGED
+BookCondition:     EXCELLENT | GOOD | FAIR | POOR | DAMAGED | LOST | WITHDRAWN | ARCHIVED
 TaskPriority:      LOW | MEDIUM | HIGH | URGENT
 TaskStatus:        PENDING | IN_PROGRESS | DONE | CANCELLED
+Gender:            MALE | FEMALE | UNSPECIFIED
+IncidentType:      BOOK_DAMAGE | BOOK_LOST | REPEATED_LATE | BEHAVIORAL | POLICY_VIOLATION | OTHER
+EbookType:         PDF | EPUB | LINK | VIDEO | AUDIO
+BookRequestStatus: PENDING | APPROVED | REJECTED | FULFILLED
+InventoryStatus:   ACTIVE | COMPLETED | CANCELLED
+NotificationType:  DUE_SOON | OVERDUE | RESERVATION_READY | TEST
+NotificationStatus: PENDING | SENT | FAILED | SKIPPED
+BasketType:        ITEM | EBOOK | AUTHOR | MEMBER
+SaleDeliveryType:  PICKUP | DELIVERY
+SerialFrequency:   DAILY | WEEKLY | BIWEEKLY | MONTHLY | BIMONTHLY | QUARTERLY | SEMIANNUAL | ANNUAL | IRREGULAR
+SubscriptionStatus: ACTIVE | EXPIRED | CANCELLED | SUSPENDED
+IssueStatus:       EXPECTED | RECEIVED | MISSING | CLAIMED | WITHDRAWN
+PurchaseOrderStatus: DRAFT | SENT | PARTIAL | RECEIVED | CANCELLED
 ```
 
 ---
@@ -296,12 +309,18 @@ if (!session || !can(session.user?.role, "LIBRARIAN"))
 | `lib/ai-client.ts` | Provider-agnostic AI client, `AI_ENABLED` boolean, `AI_MODEL` |
 | `lib/barcode.ts` | Next book barcode (`{BARCODE_PREFIX}-{number}`) |
 | `lib/mailer.ts` | Nodemailer SMTP helper |
-| `lib/telegram.ts` | Telegram bot message sender |
+| `lib/telegram.ts` | Sends Telegram messages; English staff alert texts |
 | `lib/notifications.ts` | `runAllNotifications()` — daily due-soon, overdue, reservation and membership reminders |
 | `lib/loan-renewal.ts` | `checkRenewal` / `applyRenewal` — the one renewal policy for desk and online |
 | `lib/circulation-rules.ts` | `resolveCirculationRule()` — most specific rule, else Settings |
 | `lib/calendar.ts` | Skips closed days: fines, and due dates of batch loans |
-| `lib/late-fines.ts` | The one late fine calculation |
+| `lib/late-fines.ts` | `lateFine(loan, returnDate)` — the one late fine calculation |
+| `lib/bot-texts.ts` | Telegram translations, `esc()`, each member's language |
+| `lib/member-messages.ts` | `tellMember()` — loan, reservation, request and membership messages |
+| `lib/order-messages.ts` | `notifyOrder()` — bookstore order messages |
+| `lib/sale-orders.ts` | Bookstore rules: which copies can be bought, `lockSales()`, order numbers |
+| `lib/unpaid-orders.ts` | Cancels unpaid orders and reminds members; run by `instrumentation.ts` |
+| `lib/order-date.ts` | `formatOrderDate()` — dates with Khmer month names |
 | `lib/themes.ts` | Staff UI theme list |
 | `lib/ics.ts` | Calendar (.ics) export of due dates |
 | `lib/telemetry.ts` | Opt-in version check-in |
@@ -333,7 +352,7 @@ Defaults come from `app/api/settings/route.ts`.
 |-----|---------|-------|
 | `DEFAULT_LOAN_DAYS` | `14` | Fallback when no Circulation Rule matches |
 | `FINE_PER_DAY` | `0.50` | Fallback, as above |
-| `FINES_ENABLED` | `true` | Turns late fines on or off |
+| `FINES_ENABLED` | `true` | Turns late fines on or off, also those from Circulation Rules |
 | `MAX_RENEWALS` | `2` | Fallback, as above |
 | `MAX_LOANS_PER_MEMBER` | `3` | Fallback, as above |
 | `LIBRARY_NAME` | `PVD Library` | Shown in navbar, login, footer |
@@ -355,7 +374,7 @@ Defaults come from `app/api/settings/route.ts`.
 | `NOTIFICATIONS_ENABLED` | `true` | All reminders |
 | `DUE_SOON_DAYS` | `3` | Days before the due date |
 | `TELEGRAM_NOTIFICATIONS_ENABLED` | `true` |  |
-| `TELEGRAM_ADMIN_CHAT_ID` | — |  |
+| `TELEGRAM_ADMIN_CHAT_ID` | — | Chat that gets staff alerts |
 | `TELEGRAM_MEMBERSHIP_EXPIRY_DAYS` | `7` |  |
 | `TELEGRAM_LINK_MEMBER` | `true` |  |
 | `PHONE_CLICK_ACTION` | `both` |  |
@@ -725,11 +744,15 @@ Public book catalog:
 
 Enabled when `BOOK_SALE_ENABLED = true`.
 
-Member flow: Browse FOR_SALE books → Add to cart → Checkout → Upload payment proof → Await staff confirmation → Pickup/delivery
+Member flow: Browse FOR_SALE books → Add to cart → Checkout → Upload payment proof (bank transfer) or pay cash at pickup → Await staff confirmation → Pickup/delivery
 
-Staff flow (admin): View orders → Confirm payment → Mark preparing → Ready for pickup → Delivered
+Staff flow (admin): Confirm payment → Prepare → Ready for pickup or Ship → Complete. Also cancel, approve / decline a return, and refund. The allowed steps are in `app/api/admin/sale/orders/[id]/route.ts`.
 
 Counter sale: instant walk-in sale without online order flow.
+
+- A copy stays `FOR_SALE` until its order is completed, so always use `BUYABLE_COPY` from `lib/sale-orders.ts` to ask whether it can be bought. Call `lockSales(tx)` before checking copies or taking an order number.
+- `instrumentation.ts` cancels unpaid bank-transfer orders at boot and every 5 minutes (`BOOK_SALE_UNPAID_HOURS`). Cash orders are left alone.
+- Member and staff order pages and Telegram messages are translated (`shopOrder`, `staffOrders`, `telegramOrders` in `messages/*.json`). Shared UI is in `components/shop/`.
 
 ---
 
@@ -748,10 +771,13 @@ Counter sale: instant walk-in sale without online order flow.
 - `components/admin/BookForm.tsx` — book create/edit form
 - `components/admin/MemberForm.tsx` — member create/edit form
 - `components/shared/Pagination.tsx` — reusable pagination
-- `components/shared/EbookViewer.tsx` — in-browser PDF/ePub reader
+- `components/shared/EbookViewer.tsx` — opens an e-book; `PdfReader.tsx` and `ReaderShell.tsx` are the PDF reader (paper colours, layouts, saved page)
+- `components/discover/` — book and e-book cards
+- `components/shop/` — shop layout, payment panel, order status
 - `components/BookCover.tsx` — cover image with generated fallback
 - `components/SimilarBooks.tsx` — "You may also like"
 - `components/member/LibraryCard.tsx` — digital card with barcode
+- `components/member/TelegramLinkWidget.tsx` — link / unlink Telegram on the Account page
 - `components/BookSearchChat.tsx` — AI chat widget for OPAC
 - `components/admin/DashboardLoanChart.tsx` — dashboard activity chart
 
@@ -786,8 +812,9 @@ await logActivity(actorFromSession(session), Actions.LOAN_CHECKOUT, {
 ## Notifications
 
 - `runAllNotifications()` in `lib/notifications.ts` sends the daily reminders by email and Telegram. It runs when `/api/cron/notifications` is called: by a scheduler with `CRON_SECRET`, or by an admin.
-- Telegram messages to members go out in the member's language: use `tellMember(member, message)` from `lib/member-messages.ts` or `notifyOrder(member, order, message)` from `lib/order-messages.ts`. The texts are in `messages/*.json` under `telegram` and `telegramOrders`.
+- Telegram messages to members go out in the member's language: use `tellMember(member, message)` from `lib/member-messages.ts` or `notifyOrder(member, order, message)` from `lib/order-messages.ts`. The texts are in `messages/*.json` under `telegram` and `telegramOrders`. Escape names, titles and notes with `esc()`: Telegram reads messages as HTML.
 - `lib/bot-texts.ts` remembers each member's language in the activity log (`member.language`), set when they link Telegram, place an order or use `/language` in the bot.
+- If the activity log is cleared, bot messages go back to English until the member links, orders or picks a language again.
 - For staff alerts use `notifyAdmin(text)` from `lib/telegram.ts`; ready-made texts, in English, are in `tg`.
 
 ---
