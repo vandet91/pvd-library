@@ -7,7 +7,7 @@
 
 ## What This Is
 
-**PVD Library** is a full-featured library management system (similar to PMB / Koha) built from scratch for a real library. It is a bilingual (English + Khmer) web application with an admin panel for staff and a public OPAC for members. It also has a bookstore mode (selling books to members).
+**PVD Library** is a full-featured library management system (similar to PMB / Koha) built from scratch for a real library. It is a multilingual (English, Khmer, French) web application with an admin panel for staff and a public OPAC for members. It also has a bookstore mode (selling books to members).
 
 ---
 
@@ -19,7 +19,7 @@
 | Styling | **Tailwind CSS** + lucide-react icons |
 | Database | **PostgreSQL** via **Prisma 6** ORM |
 | Auth | **NextAuth v5** — credentials + Google + magic link |
-| i18n | **next-intl v4.12.0** — English, Khmer, French |
+| i18n | **next-intl v4** — English, Khmer, French |
 | Barcode scan | **@zxing/browser** (webcam) |
 | Charts | **recharts** |
 | Excel | **xlsx** (SheetJS) |
@@ -48,9 +48,9 @@ GOOGLE_CLIENT_ID=""
 GOOGLE_CLIENT_SECRET=""
 
 # AI (provider-agnostic — swap AI_PROVIDER to use OpenAI, Anthropic, etc.)
-AI_PROVIDER="gemini"          # or "openai", "anthropic"
+AI_PROVIDER="gemini"          # any label; "claude" adds the Anthropic headers
 AI_API_KEY="..."
-AI_BASE_URL="..."             # optional override
+AI_BASE_URL="..."             # the provider's OpenAI-compatible URL
 AI_MODEL="gemini-2.5-flash"
 
 # ISBN lookup
@@ -68,6 +68,12 @@ EMAIL_FROM=""
 TELEGRAM_BOT_TOKEN=""
 TELEGRAM_BOT_USERNAME=""
 TELEGRAM_WEBHOOK_SECRET=""
+
+# Daily reminders: Authorization: Bearer <CRON_SECRET>
+CRON_SECRET=""
+
+# Version check-in key (optional)
+TELEMETRY_KEY=""
 ```
 
 ---
@@ -77,7 +83,7 @@ TELEGRAM_WEBHOOK_SECRET=""
 ```bash
 npm install
 npm run db:push        # sync Prisma schema → DB (no migration history)
-npm run db:seed        # create admin + sample data
+npm run db:seed        # NEW DATABASE ONLY: erases library data, then adds admin + sample data
 npm run dev            # dev server on :3000
 ```
 
@@ -98,7 +104,7 @@ app/
     auth/login/                  # Staff login (3 themes: split, glass, minimal)
     member/login/                # Member portal login (by Member ID)
     member/register/             # Self-registration
-    account/                     # Member account (me page)
+    account/                     # Member account: library card, stats, profile
     loans/                       # Member: my loans
     fines/                       # Member: my fines
     requests/                    # Member: my book requests
@@ -112,6 +118,12 @@ app/
       books/                     # Books CRUD, new, [id], processing, weeding, etc.
       members/                   # Members CRUD
       circulation/               # Borrow / return
+      circulation-rules/         # Loan policy by member type / material / branch
+      calendar/                  # Opening hours, closed days
+      serials/                   # Magazines, subscriptions, issues
+      acquisitions/              # Vendors, purchase orders
+      book-requests/             # Member purchase suggestions
+      tools/                     # ISBN repair, duplicates, member IDs
       fines/                     # Fine management
       reservations/              # Reservation management
       stock/                     # Stock management (receive, deploy, track)
@@ -124,7 +136,7 @@ app/
       barcode/                   # Barcode label printing
       books/processing/          # Processing queue (new arrivals workflow)
       books/weeding/             # Weeding candidates
-      books/acquisition/         # Purchase request workflow
+      books/acquisition/         # Demand intelligence
       books/enrich/              # Bulk AI / ISBN enrichment
       books/covers/              # Cover image audit & bulk fetch
       ebooks/                    # E-library admin
@@ -190,21 +202,27 @@ public/uploads/                  # Uploaded files (logo, payment proofs, etc.)
 | `InventoryItem` | Individual copy scanned during inventory |
 | `Notification` | In-app / Telegram notification |
 | `ActivityLog` | Audit trail of all mutations |
-| `Basket` | Curated reading list (admin-created) |
+| `Basket` | Group of books for batch actions |
 | `BasketItem` | Book in a basket |
 | `StaffTask` | Task board item (manual or AI-generated) |
 | `MemberIncident` | Incident record on a member (lost book, damage, etc.) |
 | `QueryTemplate` | Saved SQL query templates (SQL Query tab in Reports) |
+| `CirculationRule` | Loan policy per member type / material / branch |
+| `LibraryHours`, `ClosedDay` | Library calendar |
+| `Serial`, `Subscription`, `SerialIssue` | Magazines and journals |
+| `Vendor`, `PurchaseOrder`, `PurchaseOrderItem` | Acquisitions |
 
 ### Enums
 
 ```
-CopyStatus:        STOCK | AVAILABLE | FOR_SALE | BORROWED | RESERVED | LOST | DAMAGED | WITHDRAWN
+CopyStatus:        STOCK | AVAILABLE | FOR_SALE | BORROWED | RESERVED | SOLD | LOST | DAMAGED | WITHDRAWN
 StockMovementType: RECEIVED | DEPLOYED | DEPLOYED_FOR_SALE | TRANSFERRED | RETURNED_TO_STOCK | WITHDRAWN | STATUS_CHANGE | SOLD | SALE_RETURNED
 Role:              ADMIN | LIBRARIAN | STAFF | MEMBER
 MemberType:        STUDENT | TEACHER | STAFF | PUBLIC
 LoanStatus:        ACTIVE | RETURNED | OVERDUE | LOST
 LoanType:          HOME | IN_LIBRARY
+MemberRestriction: NONE | IN_LIBRARY_ONLY | SUSPENDED | BLOCKED | BLACKLISTED
+FineType:          LATE_FEE | REPLACEMENT | DAMAGED
 FineStatus:        UNPAID | PAID | WAIVED
 ReservationStatus: PENDING | APPROVED | READY | CANCELLED | FULFILLED | EXPIRED
 SaleOrderStatus:   PENDING_PAYMENT | PAYMENT_SUBMITTED | PAYMENT_CONFIRMED | PREPARING | READY_FOR_PICKUP | SHIPPED | DELIVERED | CANCELLED | REFUNDED
@@ -245,19 +263,20 @@ if (!session || !can(session.user?.role, "LIBRARIAN"))
 
 ## i18n Architecture
 
-- **`lib/locales.ts`** — single source of truth. Add new language here only. Exports `ALL_LOCALES`, `LOCALE_CODES`, `DEFAULT_LOCALE` ("en").
-- **`i18n/routing.ts`** — uses `LOCALE_CODES`.
-- **`i18n/request.ts`** — if locale disabled in DB → redirect to default. Missing translation key → falls back to en.json.
-- **`lib/get-enabled-locales.ts`** — reads `ENABLED_LOCALES` from DB; always includes "en".
+- **`messages/*.json`** — the languages that exist. `proxy.ts` reads this folder at start-up.
+- **`lib/locale-meta.ts`** — native name, flag and direction for 40+ languages.
+- **`lib/locales.ts`** — default locale and the built-in codes used by `i18n/routing.ts`.
+- **`i18n/request.ts`** — loads the locale's messages; uses `en.json` if the file is missing.
+- **`lib/get-enabled-locales.ts`** — reads `ENABLED_LOCALES` from the DB; always includes "en".
 - **`lib/navigation.ts`** — re-exports `useRouter`, `usePathname` from `createNavigation(routing)`.
   - ⚠️ **Always import `useRouter`/`usePathname` from `@/lib/navigation`**, never from `next/navigation`, in any client component that needs locale-aware navigation.
 - Locale switching uses `window.location.href` (hard redirect) — reliable across all router states.
 
 ### Adding a new language
-1. Add entry to `lib/locales.ts`
-2. Create `messages/{code}.json` (copy en.json, translate)
-3. Enable in Settings → Languages
-No other files need to change.
+1. Create the language in **Admin → Translations** (or copy `messages/en.json` to `messages/{code}.json` by hand). Translate the whole file.
+2. If the code isn't in `lib/locale-meta.ts` yet, add its native name and flag there.
+3. Enable it in **Settings → Languages**.
+4. Restart the server, because `proxy.ts` reads the list of message files at start-up.
 
 ### Context providers (all server-populated in `app/layout.tsx`)
 - `useEnabledLocales()` — currently active locales
@@ -275,14 +294,20 @@ No other files need to change.
 | `lib/rbac.ts` | `can(role, minRole)` role hierarchy |
 | `lib/activity-log.ts` | `logActivity(actor, action, params)` — audit trail |
 | `lib/ai-client.ts` | Provider-agnostic AI client, `AI_ENABLED` boolean, `AI_MODEL` |
-| `lib/barcode.ts` | Barcode generation logic (`BARCODE_PREFIX-{bookNum}-C{copyNum}`) |
+| `lib/barcode.ts` | Next book barcode (`{BARCODE_PREFIX}-{number}`) |
 | `lib/mailer.ts` | Nodemailer SMTP helper |
 | `lib/telegram.ts` | Telegram bot message sender |
-| `lib/notifications.ts` | Create notification + optionally send Telegram/email |
+| `lib/notifications.ts` | `runAllNotifications()` — daily due-soon, overdue, reservation and membership reminders |
+| `lib/loan-renewal.ts` | `checkRenewal` / `applyRenewal` — the one renewal policy for desk and online |
+| `lib/circulation-rules.ts` | `resolveCirculationRule()` — most specific rule, else Settings |
+| `lib/calendar.ts` | Skips closed days: fines, and due dates of batch loans |
+| `lib/themes.ts` | Staff UI theme list |
+| `lib/ics.ts` | Calendar (.ics) export of due dates |
+| `lib/telemetry.ts` | Opt-in version check-in |
 | `lib/excel.ts` | XLSX generation utilities |
 | `lib/price-format.ts` | `formatPrice(amount, currency)` |
 | `lib/book-availability.ts` | Compute available copy count for a book |
-| `lib/locales.ts` | Language registry |
+| `lib/locales.ts` | Default + built-in locales |
 | `lib/navigation.ts` | Locale-aware router (use this) |
 
 ---
@@ -301,236 +326,311 @@ After saving settings that affect context (locales, library name, logo), call `r
 
 ### All Settings Keys
 
+Defaults come from `app/api/settings/route.ts`.
+
 | Key | Default | Notes |
 |-----|---------|-------|
-| `DEFAULT_LOAN_DAYS` | `14` | |
-| `FINE_PER_DAY` | `0.50` | |
-| `MAX_RENEWALS` | `2` | |
-| `MAX_LOANS_PER_MEMBER` | `3` | |
-| `RESERVATION_EXPIRE_DAYS` | `7` | |
+| `DEFAULT_LOAN_DAYS` | `14` | Fallback when no Circulation Rule matches |
+| `FINE_PER_DAY` | `0.50` | Fallback, as above |
+| `FINES_ENABLED` | `true` | Turns late fines on or off |
+| `MAX_RENEWALS` | `2` | Fallback, as above |
+| `MAX_LOANS_PER_MEMBER` | `3` | Fallback, as above |
 | `LIBRARY_NAME` | `PVD Library` | Shown in navbar, login, footer |
-| `LIBRARY_EMAIL` | `""` | |
-| `LIBRARY_PHONE` | `""` | |
-| `LIBRARY_ADDRESS` | `""` | |
-| `LIBRARY_FACEBOOK` | `""` | |
-| `LIBRARY_TELEGRAM` | `""` | |
-| `BARCODE_PREFIX` | `PVD` | e.g. `PVD-000123-C001` |
-| `BARCODE_PADDING` | `6` | Zero-pad width for book number |
-| `DEFAULT_STAFF_THEME` | `ocean` | `ocean` / `midnight` / `emerald` |
-| `DEFAULT_STAFF_AUTH_STYLE` | `split` | `split` / `glass` / `minimal` |
+| `LIBRARY_EMAIL` | — |  |
+| `LIBRARY_PHONE` | — |  |
+| `LIBRARY_ADDRESS` | — |  |
+| `LIBRARY_TELEGRAM` | — |  |
+| `BARCODE_PREFIX` | `PVD` | e.g. `PVD-000123` |
+| `BARCODE_PADDING` | `6` | Zero-pad width |
+| `RESERVATION_EXPIRE_DAYS` | `7` |  |
+| `MAX_RESERVATION_QUEUE_MULTIPLIER` | `3` | Reservation queue limit, per copy |
+| `DEFAULT_REPLACEMENT_COST` | `20.00` | Used for lost books without a price |
+| `DEFAULT_STAFF_THEME` | `ocean` | ocean / slate / academic / emerald / parchment / rosewood / graphite / midnight / terminal |
+| `DEFAULT_STAFF_AUTH_STYLE` | `split` | split / glass / minimal |
 | `DEFAULT_STAFF_AUTH_METHODS` | `["password","google","magic"]` | JSON array |
-| `ENABLED_LOCALES` | all codes | JSON array; "en" always forced in |
-| `LIBRARY_LOGO` | `""` | Managed via `/api/settings/logo` ONLY |
-| `BOOK_SALE_ENABLED` | `false` | Enables bookstore / FOR_SALE mode |
-| `STOCK_CURRENCY` | `USD` | Currency for stock & sale UI |
-| `OPAC_THEME` | `indigo` | Public catalog accent colour |
-| `MEMBER_SELF_REGISTER` | `false` | Allow public self-registration |
+| `ENABLED_LOCALES` | built-in codes | JSON array; "en" always included |
+| `AI_SEARCH_ADMIN` | `true` | AI search for staff |
+| `AI_SEARCH_MEMBER` | `true` | AI search in the catalogue |
+| `NOTIFICATIONS_ENABLED` | `true` | All reminders |
+| `DUE_SOON_DAYS` | `3` | Days before the due date |
+| `TELEGRAM_NOTIFICATIONS_ENABLED` | `true` |  |
+| `TELEGRAM_ADMIN_CHAT_ID` | — |  |
+| `TELEGRAM_MEMBERSHIP_EXPIRY_DAYS` | `7` |  |
+| `TELEGRAM_LINK_MEMBER` | `true` |  |
+| `PHONE_CLICK_ACTION` | `both` |  |
+| `TELEMETRY_ENABLED` | `false` | Opt-in version check-in, every 6 hours |
+| `TELEMETRY_ENDPOINT` | `https://me.mrsloth.org/api/telemetry` |  |
+| `TELEMETRY_KEY` | — | Secret; never returned by the API. Falls back to the env var |
+| `STOCK_CURRENCY` | `USD` |  |
+| `STOCK_SECONDARY_CURRENCY` | — | Empty = off |
+| `STOCK_SECONDARY_RATE` | `4100` |  |
+| `BOOK_SALE_ENABLED` | `false` | Bookstore / FOR_SALE mode |
+| `BOOK_SALE_QR_IMAGE` | — |  |
+| `BOOK_SALE_PAYMENT_METHODS` | `qr` | Comma-separated: qr, cash_on_pickup |
+| `BOOK_SALE_SHIPPING_FEE` | `2.00` |  |
+| `BOOK_SALE_TAX_RATE` | `0` |  |
+| `BOOK_SALE_DELIVERY_ENABLED` | `true` |  |
+| `BOOK_SALE_PICKUP_ENABLED` | `true` |  |
+| `BOOK_SALE_RETURN_WINDOW_DAYS` | `7` |  |
+| `BOOK_SALE_CART_HOLD_MINUTES` | `60` | How long a cart reserves a copy |
+| `BOOK_SALE_BANK_NAME` | — |  |
+| `BOOK_SALE_ACCOUNT_NAME` | — |  |
+| `BOOK_SALE_ACCOUNT_NUMBER` | — |  |
+| `BOOK_SALE_PAYMENT_INSTRUCTIONS` | — |  |
+| `MEMBER_SELF_REGISTER` | `false` | Public self-registration |
+| `MEMBER_SELF_REGISTER_AUTO_APPROVE` | `false` | Skip staff approval |
+| `MEMBER_SELF_RENEW` | `false` | Members can renew online; off means "ask at the desk" |
+| `MEMBER_ID_FORMAT` | `MEM-{YYYY}-{RAND4}` | Tokens include `{YYYY}`, `{RAND4}`, `{SEQ4}` |
+| `MEMBER_ID_COUNTER` | `0` | Counter behind `{SEQ*}` |
+| `OPAC_THEME` | `royal` | royal / forest / sunset |
+| `OPAC_FULL_WIDTH` | `false` |  |
+| `OPAC_PAGE_BG` | `light` | light / white / dark |
+| `OPAC_FONT` | `default` |  |
+| `OPAC_FONT_EN` | `default` |  |
+| `OPAC_FONT_KM` | `default` |  |
+| `OPAC_CUSTOM_FONTS` | `[]` | JSON: `[{name, url}]` |
+| `PUBLIC_FOOTER_ENABLED` | `false` |  |
+| `PUBLIC_FOOTER_SHOW` | `phone,email,telegram,address` |  |
+| `PUBLIC_FOOTER_DESCRIPTION` | `Your gateway to knowledge and discovery. Explore, learn, and grow with us.` |  |
+| `LIBRARY_HOURS` | — |  |
+| `LIBRARY_WHATSAPP` | — |  |
+| `LIBRARY_WEBSITE` | — |  |
+| `PUBLIC_PAGINATION_MODE` | `loadmore` | numbers / loadmore |
+| `PUBLIC_PAGINATION_LIMIT` | `30` |  |
+| `BOOK_COVER_STYLE` | `spine` | spine / vignette / tilt / hardcover |
+| `BOOK_COVER_FRAME` | `none` | none / accent / glow / classic / shadow |
+| `AUDIENCE_LEVEL_LABELS` | JSON | JSON map of display names |
+| `LIBRARY_LOGO` | — | Managed via `/api/settings/logo` only |
 
 ---
 
 ## All API Routes
 
+Methods come from the code. Check the `can(...)` guard in each file for the role required.
+
 ### Books
 ```
-GET    /api/books                          list (search, filter, paginate)
-POST   /api/books                          create book (+ initial copies)
-GET    /api/books/[id]                     get book
-PATCH  /api/books/[id]                     update book
-DELETE /api/books/[id]                     delete book
-GET    /api/books/[id]/copies              get copies of book
-POST   /api/books/[id]/copies              add copies to book (default status: STOCK)
-GET    /api/books/[id]/availability        copy availability for OPAC
-POST   /api/books/[id]/barcode             generate / regenerate barcode
-POST   /api/books/[id]/translate           AI-translate a field to another locale
-POST   /api/books/batch                    bulk operations (condition, status, delete)
-POST   /api/books/import                   import books from CSV/Excel
-GET    /api/books/export                   export books to CSV/Excel
-POST   /api/books/ai-enrich               bulk AI enrichment (description, cover, etc.)
-GET    /api/books/ai-duplicates            find potential duplicate books
-POST   /api/books/ai-suggest              AI book suggestions
-POST   /api/books/isbn-enrich/bulk         ISBN lookup + enrich
-GET    /api/books/isbn-enrich/stats        enrichment coverage stats
-POST   /api/books/covers/elibrary-bulk     bulk fetch covers from e-library
-POST   /api/books/covers/remove            remove cover image
-GET    /api/books/covers/audit             audit cover image URLs
-GET    /api/books/covers/elibrary-search   search e-library for covers
-POST   /api/books/barcode/bulk             bulk barcode generation
-POST   /api/books/processing/scan          scan barcode during processing workflow
-GET    /api/books/processing               processing queue
-GET    /api/books/quality                  data quality report
-GET    /api/books/weeding                  weeding candidate list
-GET    /api/books/acquisition              acquisition requests
-```
-
-### Copies
-```
-GET    /api/copies                         get copies by IDs or bookId
-PATCH  /api/copies/[id]                    update copy (status, condition, price, barcode, notes)
-DELETE /api/copies/[id]                    delete copy
+GET,POST           /api/books                                     search, filter, paginate / create with initial copies
+GET,PATCH,DELETE   /api/books/[id]                                one book; active borrowers returned to staff only
+GET                /api/books/[id]/similar                        similar books (public)
+GET,POST           /api/books/[id]/copies                         staff-only copy list / add copies (status STOCK)
+GET                /api/books/[id]/availability                   copy availability for the catalogue
+POST,GET           /api/books/[id]/barcode                        book barcode
+POST               /api/books/[id]/translate                      AI-translate a field
+POST               /api/books/batch                               bulk operations
+POST,GET           /api/books/import                              import template / import file
+GET                /api/books/export                              export books
+POST               /api/books/barcode/bulk                        bulk barcode generation
+POST               /api/books/ai-enrich                           AI enrichment
+POST               /api/books/ai-suggest                          AI suggestions
+GET                /api/books/ai-duplicates                       possible duplicates
+POST               /api/books/isbn-enrich/bulk                    ISBN lookup + enrich
+GET                /api/books/isbn-enrich/stats                   enrichment coverage
+POST               /api/books/covers/audit                        check cover URLs
+POST               /api/books/covers/remove                       remove covers
+GET                /api/books/covers/elibrary-search              search for covers
+GET,POST           /api/books/covers/elibrary-bulk                bulk cover fetch
+GET                /api/books/processing                          processing queue
+POST               /api/books/processing/scan                     scan during processing
+GET                /api/books/quality                             data quality report
+GET                /api/books/weeding                             weeding candidates
+GET                /api/books/acquisition                         demand intelligence: high demand, understocked, pending requests
+GET                /api/copies                                    copies by ids or bookId
+PATCH,DELETE       /api/copies/[id]                               update / delete a copy
 ```
 
 ### Members
 ```
-GET    /api/members                        list members (search, filter, paginate)
-POST   /api/members                        create member
-GET    /api/members/[id]                   get member
-PATCH  /api/members/[id]                   update member
-DELETE /api/members/[id]                   delete member
-GET    /api/members/[id]/incidents         member incidents
-POST   /api/members/[id]/incidents         add incident
-GET    /api/members/[id]/portal            member portal summary (loans, fines, etc.)
-POST   /api/members/[id]/recommendations   AI book recommendations
-PATCH  /api/members/[id]/restriction       set/clear restriction
-POST   /api/members/export                 export members CSV/Excel
-POST   /api/members/import                 import members CSV/Excel
-POST   /api/members/register               public self-registration
-GET    /api/members/risk                   at-risk member list
+GET,POST           /api/members                                   list / create
+GET,PATCH,DELETE   /api/members/[id]                              one member
+GET,POST,PATCH     /api/members/[id]/incidents                    incident records
+POST               /api/members/[id]/portal                       create or update the portal login
+GET                /api/members/[id]/recommendations              book recommendations
+GET,POST           /api/members/[id]/restriction                  view / change restriction
+POST,GET           /api/members/import                            import members
+GET                /api/members/export                            export members
+POST               /api/members/register                          public self-registration
+GET                /api/members/risk                              at-risk members
+GET                /api/member/summary                            signed-in member: card, stats, next due, fines
+GET                /api/member/status                             signed-in member: account status
+GET                /api/member/fines                              signed-in member: own fines
 ```
 
 ### Circulation
 ```
-GET    /api/loans                          list loans (filter by status, member, branch)
-POST   /api/loans                          checkout (borrow)
-GET    /api/loans/[id]                     get loan
-PATCH  /api/loans/[id]                     update loan (return, lost, extend)
-POST   /api/loans/[id]/renew               renew loan
-POST   /api/loans/batch                    batch return / status change
-GET    /api/loans/risk                     overdue risk list
+GET,POST           /api/loans                                     list (members see their own, with renewal info) / checkout
+PATCH              /api/loans/[id]                                staff: return, renew, mark lost
+POST               /api/loans/[id]/renew                          renew; members only their own, and only if MEMBER_SELF_RENEW is on
+POST               /api/loans/batch                               borrow several books at once
+GET                /api/loans/risk                                overdue risk
+GET                /api/fines                                     list
+PATCH              /api/fines/[id]                                pay / waive / edit
+POST               /api/fines/batch                               pay or waive all of a member's fines
+GET,POST           /api/reservations                              list / create
+PATCH,DELETE       /api/reservations/[id]                         update status / delete
+GET,POST           /api/circulation-rules                         list / create rules
+PATCH,DELETE       /api/circulation-rules/[id]                    edit / delete
+GET                /api/circulation-rules/resolve                 rule that applies to a combination
+GET,PUT            /api/calendar/hours                            opening hours
+GET,POST           /api/calendar/closed-days                      closed days
+PATCH,DELETE       /api/calendar/closed-days/[id]                 edit / delete
 ```
 
-### Fines
+### Stock and acquisitions
 ```
-GET    /api/fines                          list fines
-POST   /api/fines                          create manual fine
-GET    /api/fines/[id]                     get fine
-PATCH  /api/fines/[id]                     update fine (pay, waive, amount)
+GET                /api/stock                                     movements + summary
+GET                /api/stock/copies                              copies by status (?status=STOCK|FOR_SALE)
+POST               /api/stock/receive                             copies → STOCK (ids or barcodes)
+POST               /api/stock/deploy                              STOCK → AVAILABLE or FOR_SALE
+POST               /api/stock/transfer                            move between branches
+GET,POST           /api/inventory                                 stock-take sessions
+GET,PATCH,DELETE   /api/inventory/[id]                            one session
+POST,DELETE        /api/inventory/[id]/scan                       scan / undo scan
+GET,POST           /api/acquisitions/vendors                      vendors
+PATCH,DELETE       /api/acquisitions/vendors/[id]                 edit / delete vendor
+GET,POST           /api/acquisitions/orders                       purchase orders
+GET,PATCH,DELETE   /api/acquisitions/orders/[id]                  one order
+POST               /api/acquisitions/orders/[id]/receive          receive items
 ```
 
-### Reservations
+### Serials
 ```
-GET    /api/reservations                   list reservations
-POST   /api/reservations                   create reservation
-GET    /api/reservations/[id]              get reservation
-PATCH  /api/reservations/[id]              update (approve, ready, cancel, fulfil)
-```
-
-### Stock
-```
-GET    /api/stock                          stock movements + summary
-GET    /api/stock/copies?status=STOCK      copies with given status (STOCK default)
-POST   /api/stock/receive                  move copies → STOCK (resolves barcodes)
-POST   /api/stock/deploy                   move STOCK copies → AVAILABLE | FOR_SALE
-POST   /api/stock/transfer                 transfer copies between branches
+GET,POST           /api/serials                                   list / create
+GET,PATCH,DELETE   /api/serials/[id]                              one serial
+POST               /api/serials/[id]/subscriptions                add subscription
+PATCH,DELETE       /api/serials/[id]/subscriptions/[subId]        edit / delete
+GET,POST           /api/serials/[id]/issues                       issues
+PATCH,DELETE       /api/serials/[id]/issues/[issueId]             check in / edit / delete
 ```
 
 ### Reports
 ```
-GET    /api/reports                        analytics summary (charts data)
-GET    /api/reports/export?format=xlsx|csv export analytics
-GET    /api/reports/custom?type=...        run a named custom report
-POST   /api/reports/query                  run raw SQL (SELECT only, Admin only)
-GET    /api/reports/templates              list saved SQL templates
-POST   /api/reports/templates              save new SQL template
-PATCH  /api/reports/templates/[id]         edit template
-DELETE /api/reports/templates/[id]         delete template
+GET                /api/reports                                   analytics data
+GET                /api/reports/export                            export analytics (?format=xlsx|csv)
+GET                /api/reports/custom                            ready-made report (?type=…)
+POST               /api/reports/query                             read-only SQL (ADMIN)
+GET,POST           /api/reports/templates                         saved SQL (ADMIN)
+PATCH,DELETE       /api/reports/templates/[id]                    edit / delete
 ```
 
-### Sales (Bookstore)
+### Sales (bookstore)
 ```
-# Member-facing
-GET    /api/shop/books                     list FOR_SALE books
-GET    /api/sale/cart                      get member's cart
-POST   /api/sale/cart/items                add item to cart
-DELETE /api/sale/cart/items                remove item
-POST   /api/sale/checkout                  create order from cart
-GET    /api/sale/orders                    member's order history
-GET    /api/sale/orders/[id]               order detail
-POST   /api/sale/orders/[id]/payment       upload payment proof
-PATCH  /api/sale/orders/[id]               update order status
-
-# Admin-facing
-GET    /api/admin/sale/orders              list all orders (filter, paginate)
-PATCH  /api/admin/sale/orders/[id]         process order (confirm payment, ship, etc.)
-GET    /api/admin/sale/books               list for-sale books with inventory
-POST   /api/admin/sale/counter             counter sale (walk-in, instant)
+GET                /api/shop/books                                books for sale
+GET                /api/sale/cart                                 member's cart
+POST,DELETE        /api/sale/cart/items                           add / remove item
+POST               /api/sale/checkout                             create order from cart
+GET                /api/sale/orders                               own orders
+GET,PATCH          /api/sale/orders/[id]                          one order
+POST               /api/sale/orders/[id]/upload                   upload payment screenshot
+POST               /api/sale/orders/[id]/payment                  submit payment proof
+GET                /api/admin/sale/orders                         all orders
+PATCH              /api/admin/sale/orders/[id]                    process an order
+GET                /api/admin/sale/books                          for-sale inventory
+POST               /api/admin/sale/counter                        walk-in sale
 ```
 
 ### Taxonomy
 ```
-GET/POST        /api/categories            list / create category
-GET/PATCH/DELETE /api/categories/[id]
-GET/POST        /api/authors
-GET/PATCH/DELETE /api/authors/[id]
-GET/POST        /api/publishers
-GET/PATCH/DELETE /api/publishers/[id]
-GET/POST        /api/locations             shelf locations
-GET/PATCH/DELETE /api/locations/[id]
-GET/POST        /api/branches              library branches
-GET/PATCH/DELETE /api/branches/[id]
+GET,POST           /api/categories
+PATCH,DELETE       /api/categories/[id]
+GET,POST           /api/authors
+PATCH,DELETE       /api/authors/[id]
+GET,POST           /api/publishers
+PATCH,DELETE       /api/publishers/[id]
+GET,POST           /api/locations                                 shelf locations
+PATCH,DELETE       /api/locations/[id]
+GET,POST           /api/branches                                  library branches
+PATCH,DELETE       /api/branches/[id]
 ```
 
 ### E-Library
 ```
-GET    /api/ebooks                         list ebooks
-POST   /api/ebooks                         create ebook record + upload file
-GET    /api/ebooks/[id]
-PATCH  /api/ebooks/[id]
-DELETE /api/ebooks/[id]
-GET    /api/ebooks/[id]/download           serve ebook file (authenticated)
+GET,POST           /api/ebooks                                    list / create
+GET,PATCH,DELETE   /api/ebooks/[id]                               one e-book; protected file URL hidden below LIBRARIAN
+GET                /api/ebooks/[id]/download                      serve the file
 ```
 
-### Users (Staff Accounts)
+### Users and sign-in
 ```
-GET    /api/users                          list staff users
-POST   /api/users                          create staff user
-GET    /api/users/[id]
-PATCH  /api/users/[id]
-DELETE /api/users/[id]
-GET    /api/users/me                       current user profile
-PATCH  /api/users/me/password              change password
+GET,POST           /api/auth/[...nextauth]                        NextAuth
+GET,POST           /api/users                                     accounts (ADMIN)
+PATCH,DELETE       /api/users/[id]                                edit / delete (ADMIN)
+GET,PATCH          /api/users/me                                  own profile and theme
+POST               /api/users/me/password                         change own password
 ```
 
-### Other
+### Settings and content
 ```
-GET    /api/settings                       all settings
-PUT    /api/settings                       bulk save settings
-POST   /api/settings/logo                  upload logo
-DELETE /api/settings/logo                  remove logo
-GET    /api/notifications                  user notifications
-GET    /api/logs                           activity log
-GET    /api/alerts                         dashboard alerts (overdue, expiring, etc.)
-GET    /api/public/stats                   public library stats (for Discover hero)
-GET    /api/ratings                        book ratings
-POST   /api/ratings
-PATCH  /api/ratings/[id]
-POST   /api/upload                         generic file upload
-GET    /api/book-requests                  acquisition requests
-POST   /api/book-requests
-PATCH  /api/book-requests/[id]
-GET    /api/inventory                      inventory sessions
-POST   /api/inventory
-PATCH  /api/inventory/[id]
-POST   /api/inventory/[id]/scan            scan copy during session
-GET    /api/baskets                        reading baskets
-POST   /api/baskets
-GET    /api/baskets/[id]
-PATCH  /api/baskets/[id]
-POST   /api/baskets/[id]/items             add/remove items
-POST   /api/baskets/[id]/actions           share, archive, etc.
-GET    /api/staff-tasks                    task board
-POST   /api/staff-tasks
-PATCH  /api/staff-tasks/[id]
-DELETE /api/staff-tasks/[id]
-POST   /api/admin/assistant                AI chat assistant
-POST   /api/search/chat                    OPAC AI chat search
-POST   /api/telegram/webhook               Telegram bot webhook
-POST   /api/telegram/link                  link member account to Telegram
-GET    /api/member/status                  member loan/fine status (for portal)
-GET    /api/member/fines                   member fines (self-service)
-GET    /api/admin/translations             translation strings
-PATCH  /api/admin/translations             save edited strings
-POST   /api/admin/translations/ai          AI-translate a locale
-POST   /api/admin/translations/publish     write translated strings to messages/{code}.json
+GET,PUT            /api/settings                                  public read (secrets removed) / bulk save
+POST,DELETE        /api/settings/logo                             upload / remove logo
+POST               /api/upload                                    file upload
+GET,PUT            /api/admin/translations                        UI strings
+POST               /api/admin/translations/ai                     AI-translate a locale
+POST               /api/admin/translations/publish                write messages/{code}.json
+GET,POST,DELETE    /api/admin/translations/locales                add / remove a locale
+GET,POST           /api/ratings                                   ratings
+DELETE             /api/ratings/[id]
+GET,POST           /api/book-requests                             purchase suggestions
+PATCH,DELETE       /api/book-requests/[id]
+GET,POST           /api/baskets                                   baskets
+GET,PATCH,DELETE   /api/baskets/[id]
+POST,PATCH,DELETE  /api/baskets/[id]/items                        add / tag / remove books
+POST               /api/baskets/[id]/actions                      batch action on tagged books
+GET                /api/public/stats                              public counts
+```
+
+### Notifications, tasks and AI
+```
+GET                /api/notifications                             header notifications
+GET                /api/alerts                                    sidebar badge counts
+GET                /api/admin/notifications                       notification log
+POST               /api/admin/notifications/test                  send a test
+GET,POST           /api/cron/notifications                        send daily reminders (CRON_SECRET or ADMIN)
+GET,POST,DELETE    /api/telegram/link                             link / unlink own Telegram
+POST               /api/telegram/webhook                          bot webhook
+POST               /api/telegram/register-webhook                 register the webhook
+GET,POST           /api/staff-tasks                               task board
+PATCH,DELETE       /api/staff-tasks/[id]
+POST               /api/admin/assistant                           staff AI assistant
+POST               /api/search/chat                               catalogue AI search
+```
+
+### Administration
+```
+GET,DELETE         /api/logs                                      activity log / clear
+GET                /api/admin/db/health                           integrity scan
+POST               /api/admin/db/cleanup                          fix common issues (dryRun)
+GET,POST,DELETE    /api/admin/db/backup                           list, create, delete backups
+POST               /api/admin/db/restore                          restore — overwrites data
+GET                /api/admin/db/export                           Excel export
+POST               /api/admin/db/reset-sales                      erase all sale data
+POST               /api/admin/fines/reset                         erase fines
+POST               /api/admin/telemetry/test                      send a check-in now
+GET,POST           /api/admin/tools/fix-isbn                      repair ISBNs
+POST               /api/admin/tools/fix-language
+GET,POST           /api/admin/tools/dedup-books
+GET,POST           /api/admin/tools/dedup-authors
+GET,POST           /api/admin/tools/dedup-members
+GET,POST           /api/admin/tools/regen-member-ids
+```
+
+### PMB migration (ADMIN)
+```
+POST               /api/admin/migration/pmb/backfill-notice-id
+POST               /api/admin/migration/pmb/backfill-pmb-id
+POST               /api/admin/migration/pmb/debug
+GET,POST           /api/admin/migration/pmb/fix-duplicates
+POST               /api/admin/migration/pmb/fix-unmatched
+POST               /api/admin/migration/pmb/gen-barcodes
+POST               /api/admin/migration/pmb/import-missing-copies
+GET                /api/admin/migration/pmb/lookup
+POST               /api/admin/migration/pmb/migrate-loans
+POST               /api/admin/migration/pmb/missing
+POST,GET           /api/admin/migration/pmb/rollback-loans
+POST               /api/admin/migration/pmb
+GET                /api/admin/migration/pmb/stats
+GET                /api/admin/migration/pmb/validate
+POST               /api/admin/migration/pmb/wipe                  erase all library data before a fresh import
 ```
 
 ---
@@ -594,9 +694,11 @@ UI features:
 ### OPAC / Discover (`/discover`)
 
 Public book catalog:
-- Search by title/author/ISBN
+- Search matches every word across title, author, publisher, ISBN, barcode, call number and category
+- Shareable URLs: `?book=`, `?q=`, `?category=`; Esc closes the book dialog
+- Similar books (`/api/books/[id]/similar`); missing cover files fall back to a generated cover
 - Filter by category, material type, audience level, language, availability
-- Sort by title, number, newest, year, available first
+- Sort by title, number, newest, year, available first, most borrowed
 - Book cards with cover, availability badge, borrow/reserve/buy buttons
 - AI chat search (`/api/search/chat`)
 - Book request form for missing titles
@@ -609,9 +711,10 @@ Public book catalog:
 - Checkout: scan member ID or barcode → scan book barcode → create loan
 - Return: scan barcode → mark returned → auto-calculate fine if overdue
 - Loan types: HOME (take away) or IN_LIBRARY (reading room only)
-- Renewal: up to `MAX_RENEWALS` times
+- Loan days, limits, renewals and fine rate come from the matching Circulation Rule, else Settings
+- Renewal: `lib/loan-renewal.ts`. Refused when overdue, in-library, lost, returned or at the limit. Online renewal (`MEMBER_SELF_RENEW`, off by default) also refuses restricted accounts and books someone is waiting for
 - Overdue detection runs on loan fetch (compares dueDate to now)
-- Fine auto-created at `FINE_PER_DAY × daysLate` on return
+- Fine auto-created on return: fine rate × open days late (closed days are skipped)
 
 ---
 
@@ -630,8 +733,11 @@ Counter sale: instant walk-in sale without online order flow.
 ## Component Architecture
 
 ### Admin Layout
-- `components/admin/Sidebar.tsx` — navigation, logo, logout, role-based link visibility
-- `components/admin/Header.tsx` — search bar, notification bell, user avatar, language switcher
+- `components/admin/AdminShell.tsx` — mobile drawer and Ctrl+K state
+- `components/admin/nav-items.ts` — every admin link with its minimum role; used by sidebar and palette
+- `components/admin/Sidebar.tsx` — grouped navigation, logo, logout
+- `components/admin/CommandPalette.tsx` — Ctrl+K quick search
+- `components/admin/Header.tsx` — menu and search buttons, theme picker, notification bell, user avatar, language switcher
 - `components/Providers.tsx` — wraps app with SessionProvider + context providers
 
 ### Key Shared Components
@@ -640,6 +746,9 @@ Counter sale: instant walk-in sale without online order flow.
 - `components/admin/MemberForm.tsx` — member create/edit form
 - `components/shared/Pagination.tsx` — reusable pagination
 - `components/shared/EbookViewer.tsx` — in-browser PDF/ePub reader
+- `components/BookCover.tsx` — cover image with generated fallback
+- `components/SimilarBooks.tsx` — "You may also like"
+- `components/member/LibraryCard.tsx` — digital card with barcode
 - `components/BookSearchChat.tsx` — AI chat widget for OPAC
 - `components/admin/DashboardLoanChart.tsx` — dashboard activity chart
 
@@ -673,18 +782,8 @@ await logActivity(actorFromSession(session), Actions.LOAN_CHECKOUT, {
 
 ## Notifications
 
-```ts
-import { createNotification } from "@/lib/notifications";
-
-await createNotification({
-  userId,
-  type:    "OVERDUE_REMINDER",
-  title:   "Book overdue",
-  message: "...",
-  sendTelegram: true,   // also push to linked Telegram
-  sendEmail:    false,
-});
-```
+- `runAllNotifications()` in `lib/notifications.ts` sends the daily reminders by email and Telegram. It runs when `/api/cron/notifications` is called: by a scheduler with `CRON_SECRET`, or by an admin.
+- For one-off messages use `notifyMember(memberId, text)` or `notifyAdmin(text)` from `lib/telegram.ts`; ready-made texts are in `tg`.
 
 ---
 
@@ -697,10 +796,13 @@ await createNotification({
 5. **Settings context refresh** — After saving settings that affect context providers, call `router.refresh()` (from `next/navigation`) to re-run server components.
 6. **`LIBRARY_LOGO`** — Never include in `PUT /api/settings`. Managed only via `/api/settings/logo`.
 7. **Copy creation status** — `POST /api/books/[id]/copies` creates with `status: "STOCK"` by default (stock workflow). Direct book creation via `POST /api/books` creates initial copies as `AVAILABLE` (legacy).
-8. **Barcode format** — `{BARCODE_PREFIX}-{zero-padded-book-number}-C{copyNumber}` e.g. `PVD-000042-C003`
-9. **Auth guard pattern** — Every API route checks `const session = await auth()` then `can(session.user?.role, "MINIMUM_ROLE")`.
+8. **Barcode format** — books: `{BARCODE_PREFIX}-{zero-padded number}`, e.g. `PVD-000042`. Copies add `-C{number}`, e.g. `PVD-000042-C003`.
+9. **Auth guard pattern** — Every non-public API route checks `const session = await auth()` then `can(session.user?.role, "MINIMUM_ROLE")`.
 10. **SQL Query security** — `/api/reports/query` only allows SELECT/WITH. Blocks INSERT, UPDATE, DELETE, DROP, ALTER, CREATE, TRUNCATE, GRANT, REVOKE, EXECUTE, EXEC, CALL, COPY, VACUUM, ANALYZE. Auto-adds LIMIT 1000 if none present.
 11. **Prisma `db push`** — The project uses `db push` (not `migrate dev`) because the DB user lacks CREATE DATABASE permission for the shadow DB needed by `migrate dev`.
+12. **Borrower privacy** — Public endpoints must never return loans, borrowers or member records. `/api/books/[id]` adds them for STAFF and up only.
+13. **Ownership** — Member endpoints must check that the record belongs to the signed-in member; return 404 otherwise.
+14. **Seeding** — `npm run db:seed` deletes library data first. Never run it on a live database.
 
 ---
 
@@ -709,6 +811,6 @@ await createNotification({
 - [ ] Add Prisma model / fields to `prisma/schema.prisma` → run `npx prisma db push && npx prisma generate`
 - [ ] Create API route under `app/api/...` with auth guard + `logActivity` call
 - [ ] Create page under `app/[locale]/admin/...` — import `useRouter/usePathname` from `@/lib/navigation` if needed
-- [ ] Add sidebar link in `components/admin/Sidebar.tsx` with role check
+- [ ] Add the link to `components/admin/nav-items.ts` with its minimum role (sidebar and Ctrl+K pick it up)
 - [ ] Add i18n keys to `messages/en.json` (and `km.json`, `fr.json`)
 - [ ] Add any new Settings keys to `app/api/settings/route.ts` defaults object

@@ -4,8 +4,8 @@
 
 | Tool | Version | Notes |
 |------|---------|-------|
-| Node.js | 18+ | [nodejs.org](https://nodejs.org) |
-| PostgreSQL | 14+ | Must be running before starting the app |
+| Node.js | 20.9+ | [nodejs.org](https://nodejs.org) |
+| PostgreSQL | 15+ | Must be running before starting the app |
 | npm | 9+ | Comes with Node.js |
 
 ---
@@ -47,6 +47,7 @@ EMAIL_SERVER_HOST="smtp.gmail.com"
 EMAIL_SERVER_PORT="587"
 EMAIL_SERVER_USER="your-email@gmail.com"
 EMAIL_SERVER_PASS="your-app-password"
+EMAIL_SERVER_SECURE="false"   # "true" only for port 465
 EMAIL_FROM="PVD Library <your-email@gmail.com>"
 ```
 
@@ -84,6 +85,19 @@ TELEGRAM_WEBHOOK_SECRET=any-random-string
 
 See **Section 6** for full Telegram setup.
 
+### Optional — other
+
+```env
+# Better ISBN lookup for Asian / Khmer books (isbndb.com)
+NEXT_PUBLIC_ISBNDB_API_KEY=
+
+# Lets a scheduler trigger daily reminders — see Section 7
+CRON_SECRET=any-long-random-string
+
+# Opt-in version check-in with the maintainer (Settings → System)
+TELEMETRY_KEY=
+```
+
 ---
 
 ## 3. Database Setup
@@ -95,6 +109,8 @@ npm run db:push
 # Seed with sample data + default admin account
 npm run db:seed
 ```
+
+> ⚠️ **Only seed a new, empty database.** The seed script first **deletes all** books, members, loans, fines, e-books, authors, publishers and categories, then adds sample data and the admin account. Never run it on a library that is in use — take a backup with `npm run db:backup` if in doubt.
 
 Default admin credentials (change after first login):
 
@@ -128,8 +144,10 @@ Open [http://localhost:3000](http://localhost:3000)
    - Loan duration and max loans per member
    - Fine rate per day
    - Reservation expiry days
-3. Go to **Admin → Notifications** to enable email/Telegram reminders
-4. Go to **Admin → Taxonomy** to add your own categories, publishers, and shelf locations
+   - Whether members may register or renew loans online (both off by default)
+3. Go to **Admin → Circulation Rules** if loan limits differ by member type, material or branch, and **Admin → Calendar** to enter opening hours and closed days
+4. Go to **Admin → Notifications** to enable email/Telegram reminders
+5. Go to **Admin → Taxonomy** to add your own categories, publishers, and shelf locations
 
 ---
 
@@ -195,27 +213,42 @@ Use the `https://xxxx.ngrok.io` URL as your webhook URL in Step 3.
 
 ### How members link their account
 
-1. Member goes to **My Profile** → **Connect Telegram**
+1. Member goes to **My Account** → **Connect Telegram**
 2. Clicks **Link Telegram Account** → receives a 6-digit code
 3. Opens the bot link (or searches `@pvdlibrary_bot`) and sends the code
 4. Bot confirms the link — they will now receive automatic notifications
 
 ---
 
-## 7. Database Utilities
+## 7. Scheduled Reminders
+
+Due-soon, overdue, reservation-ready and membership-expiry messages are sent when `/api/cron/notifications` is called. The app does not call it by itself, so schedule it once a day.
+
+Set `CRON_SECRET` in `.env`, restart the app, then add a crontab entry on the server (8:00 every day):
+
+```bash
+0 8 * * * curl -fsS -H "Authorization: Bearer YOUR_CRON_SECRET" http://localhost:3000/api/cron/notifications
+```
+
+An admin can also run it by hand from **Admin → Notifications**.
+
+---
+
+## 8. Database Utilities
 
 ```bash
 npm run db:studio       # Open Prisma Studio (visual DB browser)
-npm run db:backup       # Backup database to JSON
-npm run db:restore      # Restore from backup
-npm run db:cleanup      # Mark overdue loans, calculate fines
+npm run db:backup       # Back up to backups/<timestamp>/ (JSON, plus SQL if pg_dump is installed)
+npm run db:restore -- backups/<timestamp>   # Restore — OVERWRITES the current database
+npm run db:cleanup      # Mark overdue loans, expire reservations and memberships
+npm run db:cleanup -- --dry-run             # Show what cleanup would change
 npm run db:health       # Check database integrity
 npm run db:export       # Export data to CSV/Excel
 ```
 
 ---
 
-## 8. Troubleshooting
+## 9. Troubleshooting
 
 | Problem | Fix |
 |---------|-----|
@@ -224,5 +257,7 @@ npm run db:export       # Export data to CSV/Excel
 | `NEXTAUTH_SECRET not set` | Add secret to `.env` |
 | Telegram: `Failed to load status` | Check server logs — likely DB or auth issue |
 | Telegram: bot ignores code | Send the 6-digit code as plain text or use the deep link |
+| No reminders are sent | Schedule `/api/cron/notifications` (Section 7) and check **Admin → Notifications** |
+| Members see "Ask at the desk to renew" | Online renewal is off — turn it on in **Settings → Online renewal** |
 | Google login fails | Check redirect URI matches exactly in Google Console |
 | Email not sending | Use Gmail App Password, not your regular password |

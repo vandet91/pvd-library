@@ -11,8 +11,8 @@ Full-featured library management system built with Next.js + PostgreSQL.
 | Framework | Next.js 16 (App Router) + TypeScript |
 | Styling | Tailwind CSS + lucide-react |
 | ORM | Prisma 6 + PostgreSQL |
-| Auth | NextAuth v5 (credentials, JWT) |
-| i18n | next-intl v4.12.0 (English + Khmer) |
+| Auth | NextAuth v5 (credentials, Google, magic link; JWT sessions) |
+| i18n | next-intl v4 (English, Khmer, French) |
 | Barcode | @zxing/browser (webcam scan) |
 | Other | bcryptjs, zod, date-fns, xlsx, recharts |
 
@@ -25,7 +25,7 @@ Full-featured library management system built with Next.js + PostgreSQL.
 ```bash
 npm install
 npm run db:push        # sync schema to DB (no migration history needed)
-npm run db:seed        # create admin account + sample data
+npm run db:seed        # NEW DATABASE ONLY: erases library data, then adds admin + sample data
 npm run dev            # start dev server on localhost:3000
 ```
 
@@ -39,15 +39,20 @@ npm run dev            # start dev server on localhost:3000
 app/
   [locale]/
     admin/          # All admin pages
-    auth/login/     # Staff login (split / glass / minimal themes)
-    member/         # Member-facing pages
+    auth/login/     # Staff login (split / glass / minimal styles)
+    member/         # Member login + registration
+    account/ loans/ fines/ requests/ shop/ ebooks/   # Member pages
+    discover/       # Public catalogue
   api/              # All API routes
 
 lib/                # Shared utilities
   auth.ts           # NextAuth config
   prisma.ts         # Prisma client
   rbac.ts           # Role-based access (ADMIN > LIBRARIAN > STAFF > MEMBER)
-  locales.ts        # Single source of truth for languages
+  locale-meta.ts    # Names + flags for supported languages
+  loan-renewal.ts   # Renewal policy shared by staff and members
+  circulation-rules.ts # Resolves the loan rule for a member / material / branch
+  themes.ts         # List of staff UI themes
   navigation.ts     # Locale-aware router (import from here, not next/navigation)
 
 prisma/
@@ -65,26 +70,31 @@ messages/
 ## Modules
 
 ### 1. OPAC — Discover (Member-facing)
-- Public book catalog with search, filter by category/type/audience
+- Public book catalog; every search word is matched across title, author, ISBN, category and more
+- Shareable links: `?book=`, `?q=`, `?category=`; similar books; most-borrowed sort
 - Reserve books, request new acquisitions
-- Member portal (loans, fines, reservations)
+- Member portal: digital library card, reading stats, loans with calendar export, fines, reservations
+- Online renewal when `MEMBER_SELF_RENEW` is `true` (off by default)
 
 ### 2. Books
 - Full CRUD with ISBN lookup / AI enrichment
 - Barcode generation (prefix `PVD-`, configurable)
 - Physical copies management — add copies, set condition, status
-- Copy statuses: `STOCK → AVAILABLE | FOR_SALE | BORROWED | RESERVED | LOST | DAMAGED | WITHDRAWN`
+- Copy statuses: `STOCK → AVAILABLE | FOR_SALE | BORROWED | RESERVED | SOLD | LOST | DAMAGED | WITHDRAWN`
 - E-Library attachments (PDF/ePub)
 
 ### 3. Members
-- CRUD with Member ID (e.g. `MEM-2024-0001`)
+- CRUD with Member ID (e.g. `MEM-2024-0001`; pattern set by `MEMBER_ID_FORMAT`)
 - Types: STUDENT, TEACHER, STAFF, PUBLIC
-- Membership expiry, incidents log
+- Membership expiry, incidents log, restrictions (in-library only / suspended / blocked / blacklisted)
 
 ### 4. Circulation
 - Borrow / return via barcode scan or ID
 - Loan types: HOME (take away) or IN_LIBRARY (reading room)
-- Auto overdue detection, renewal (up to `MAX_RENEWALS`)
+- Auto overdue detection
+- **Circulation Rules** set loan days, limits, renewals and fine rate by member type, material and branch; Settings values are the fallback
+- Renewals (desk and online) go through `lib/loan-renewal.ts`. Refused when overdue, in-library, lost, returned or at the limit; online also when restricted or someone is waiting
+- **Calendar** opening hours and closed days affect fines and batch-loan due dates
 
 ### 5. Fines
 - Auto-calculated at `FINE_PER_DAY` per overdue copy
@@ -93,7 +103,7 @@ messages/
 ### 6. Reservations
 - Member reserves a copy; hold shelf expires after `RESERVATION_EXPIRE_DAYS`
 
-### 7. Stock Management ← new
+### 7. Stock Management
 Full warehouse-style stock workflow:
 
 | Action | What it does |
@@ -110,7 +120,7 @@ Key routes: `POST /api/stock/receive`, `POST /api/stock/deploy`, `GET /api/stock
 - Cart → Order → Payment flow for FOR_SALE copies
 - Revenue and tax tracking
 
-### 9. Reports ← improved
+### 9. Reports
 Three tabs:
 
 #### Analytics
@@ -148,8 +158,10 @@ Three tabs:
 | `LIBRARY_NAME` | PVD Library | |
 | `BARCODE_PREFIX` | PVD | |
 | `BARCODE_PADDING` | 6 | |
-| `DEFAULT_STAFF_THEME` | ocean | ocean / midnight / emerald |
+| `DEFAULT_STAFF_THEME` | ocean | ocean / slate / academic / emerald / parchment / rosewood / graphite / midnight / terminal |
 | `DEFAULT_STAFF_AUTH_STYLE` | split | split / glass / minimal |
+| `MEMBER_SELF_RENEW` | false | Members can renew online |
+| `MEMBER_SELF_REGISTER` | false | Public sign-up |
 | `ENABLED_LOCALES` | all | JSON array; "en" always forced in |
 | `LIBRARY_LOGO` | "" | Via `/api/settings/logo` only |
 | `BOOK_SALE_ENABLED` | false | Enables bookstore/FOR_SALE mode |
@@ -159,21 +171,28 @@ Three tabs:
 - **AI Assistant** — book enrichment, duplicate detection, cover fetching
 - **Barcodes** — print barcode labels (individual or batch)
 - **Processing Queue** — workflow for cataloguing new arrivals
-- **Book Baskets** — curated reading lists
+- **Book Baskets** — group books and run batch actions on them
 - **Inventory** — physical shelf-check workflow
 - **Weeding** — identify candidates for removal
-- **Acquisition** — purchase request workflow
+- **Acquisitions** — vendors, purchase orders, receiving
+- **Demand Intelligence** — high-demand titles and pending requests
+- **Serials** — magazines, subscriptions, issue check-in
 - **Task Board** — staff task management (AI-generated or manual)
-- **Database** — admin DB tools
+- **Translations** — edit UI strings, AI translation
+- **Tools** — ISBN repair, duplicate books / authors / members, member-ID regeneration
+- **Migration** — import from PMB
+- **Database** — health, cleanup, backup / restore, export
+- **Quick search** — Ctrl+K / ⌘K opens a palette of admin pages, books and members
 - **Users & Permissions** — role management (ADMIN / LIBRARIAN / STAFF / MEMBER)
 
 ---
 
 ## i18n Architecture
 
-- `lib/locales.ts` — **only file to edit** when adding a language. Add entry, create `messages/{code}.json`.
-- `i18n/routing.ts` — uses `LOCALE_CODES` from locales.ts.
-- `i18n/request.ts` — disabled locale → redirect to default; missing translation → fall back to en.json.
+- Languages are the files in `messages/`; names and flags come from `lib/locale-meta.ts`.
+- To add one: create it in Admin → Translations (or add `messages/{code}.json`), enable it in Settings → Languages, restart.
+- `lib/locales.ts` — default locale and the built-in codes used by `i18n/routing.ts`.
+- `i18n/request.ts` — loads `messages/{locale}.json`; falls back to `en.json` if the file is missing.
 - Locale switching uses `window.location.href` (hard redirect).
 - **Import `useRouter`/`usePathname` from `@/lib/navigation`**, not from `next/navigation`, in client components.
 
@@ -184,8 +203,8 @@ Three tabs:
 | Role | Access |
 |------|--------|
 | ADMIN | Everything including SQL Query, User management |
-| LIBRARIAN | Stock, reports, circulation, books |
-| STAFF | Circulation, members |
+| LIBRARIAN | STAFF access plus books, stock, acquisitions, reports, circulation rules |
+| STAFF | Circulation, reservations, members, fines, processing, tasks, sale orders |
 | MEMBER | OPAC, own loans/fines |
 
 `can(role, requiredRole)` in `lib/rbac.ts` — hierarchical check.
@@ -193,6 +212,10 @@ Three tabs:
 ---
 
 ## Key Conventions
+
+- Admin navigation lives in `components/admin/nav-items.ts`; the sidebar and Ctrl+K palette both read it.
+- New staff theme: add it to `lib/themes.ts` plus a `[data-theme="…"]` block in `app/globals.css`.
+- Borrower data is staff-only. Never return loans or members from a public book endpoint.
 
 - All pages under `app/[locale]/...` — routing is always locale-prefixed.
 - `proxy.ts` (not `middleware.ts`) — Next.js 16 renamed this convention.

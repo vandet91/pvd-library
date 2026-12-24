@@ -1,6 +1,6 @@
 # PVD Library
 
-A full-featured library management system built for a Cambodian library. Covers the complete lifecycle of physical book circulation, e-book access, member management, fines, reservations, inventory, and reporting. The UI is bilingual (English / Khmer) and targets both library staff and member patrons.
+A full-featured library management system built for a Cambodian library. Covers the complete lifecycle of physical book circulation, e-book access, member management, fines, reservations, inventory, and reporting. The UI ships in English, Khmer and French, and targets both library staff and member patrons.
 
 ---
 
@@ -16,11 +16,13 @@ A full-featured library management system built for a Cambodian library. Covers 
 | i18n | next-intl v4 (locale prefix routing) |
 | Charts | Recharts |
 | Barcode scan | @zxing/browser |
+| AI | Any OpenAI-compatible provider (Gemini by default) |
+| Messaging | Telegram bot (optional) |
 | Barcode gen | JsBarcode |
 | Excel export | xlsx (SheetJS) |
 | Email | Nodemailer |
 | Validation | Zod |
-| Fonts | Noto Sans Khmer (via next/font) |
+| PDF reader | react-pdf |
 
 ---
 
@@ -58,15 +60,17 @@ npx prisma db push
 npx prisma generate
 ```
 
-### 4. Seed the admin account
+### 4. Seed the admin account and sample data
 
 ```bash
 npm run db:seed
 ```
 
+> ⚠️ **Only seed a new, empty database.** The seed script first **deletes all** books, members, loans, fines, e-books, authors, publishers and categories, then adds sample data and the admin account. Never run it on a library that is in use — take a backup with `npm run db:backup` if in doubt.
+
 Default admin credentials:
 - **Email:** `admin@pvdlibrary.com`
-- **Password:** `admin123`
+- **Password:** `admin123` — change it after the first login
 
 ### 5. Start the dev server
 
@@ -76,16 +80,24 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000)
 
+For email, Google login, AI, Telegram and scheduled reminders, see [SETUP.md](SETUP.md).
+
 ---
 
 ## Key Commands
 
 | Command | Description |
 |---|---|
-| `npm run dev` | Start development server (Turbopack) |
+| `npm run dev` | Start development server (Turbopack). Deletes `.next` first |
 | `npm run build` | Production build |
 | `npm start` | Start production server |
-| `npm run db:seed` | Seed admin user |
+| `npm run lint` | Run ESLint |
+| `npm run db:seed` | **Erases library data**, then adds sample data and the admin user |
+| `npm run db:backup` | Back up the database to `backups/` |
+| `npm run db:restore -- <folder>` | Restore a backup — overwrites the database |
+| `npm run db:health` | Check data integrity |
+| `npm run db:cleanup -- --dry-run` | Preview automatic fixes; drop `-- --dry-run` to apply |
+| `npm run db:export` | Export tables to CSV and Excel in `exports/` |
 | `npx prisma db push` | Apply schema changes (no migration files) |
 | `npx prisma generate` | Regenerate Prisma client |
 | `npx prisma studio` | Open DB browser |
@@ -96,34 +108,52 @@ Open [http://localhost:3000](http://localhost:3000)
 
 ## Features
 
-### Staff (Admin / Librarian / Staff)
+### Staff
 
-- **Dashboard** — stats, recent activity, quick-action cards
-- **Circulation** — issue / return books with barcode scan; active loans with overdue alerts
-  - HOME loans: quota-enforced, renewals, fines on overdue
-  - IN_LIBRARY (read in library): independent of HOME quota, no fines, advisory-only conflict warnings
+**Daily work**
+- **Dashboard** — stats, loan chart, alerts, quick actions
+- **Circulation** — issue / return with barcode scan, batch loans, overdue alerts
+  - HOME loans: quota-enforced, renewals, fines when overdue
+  - IN_LIBRARY loans (read on site): separate from the HOME quota, no fines
 - **Reservations** — approval queue, copy assignment, hold-shelf location
-- **Books** — full catalog management, multi-copy tracking, barcode generation, cover upload, label printing
-- **E-books** — upload PDFs/EPUBs or link to external video/audio
-- **Members** — CRUD, membership expiry, overdue status
-- **Fines** — auto-calculated on overdue HOME loans, mark paid / waived
-- **Reports** — 9 custom tabular reports + analytics charts with date range
-- **Inventory** — named stock-take sessions, scan copies, compare expected vs found
-- **Baskets** — named batch-issue containers; tagged/untagged copies; batch actions
-- **Barcode** — prefix/padding settings, bulk barcode generation
-- **Taxonomy** — manage authors, categories, publishers, shelf locations
-- **Users** — create / edit staff and member accounts, reset passwords, per-user auth method settings
-- **Database tools** — health check, 7-step cleanup, JSON backup, Excel export
-- **Settings** — loan policy, fines, barcode config, appearance theme, login style, languages, logo upload
-- **Notifications** — due-soon / overdue alerts (configurable channel)
+- **Members** — CRUD, import / export, membership expiry, restrictions, incidents, printable cards
+- **Fines** — late, damage and replacement fees; pay or waive, singly or per member
+- **Book requests** and a **task board** for staff
 
-### Member Portal
+**Catalogue and stock**
+- **Books** — multi-copy tracking, covers, labels, ISBN and AI enrichment, data-quality and weeding reports
+- **E-books** — PDF / EPUB uploads, or links to video, audio and web pages
+- **Serials** — magazines and journals with subscriptions and issue check-in
+- **Processing queue**, **barcodes**, **baskets** (batch actions on a group of books)
+- **Acquisitions** — vendors, purchase orders, receiving; plus demand intelligence
+- **Stock** — receive, deploy, transfer between branches; **inventory** stock-takes
+- **Sale orders** — optional bookstore with online orders and counter sales
 
-- **Discover** — public book catalog with search and category filter
-- **My Loans** — active and past loan history
-- **E-books** — browse and open available digital content
-- **Book Requests** — submit purchase suggestions
-- **Basket** — view basket membership
+**Management**
+- **Reports** — analytics, 30+ ready-made reports, and read-only SQL (Admin)
+- **AI assistant** — questions about the collection and circulation
+- **Circulation rules** — loan days, limits, renewals and fines by member type, material and branch
+- **Calendar** — opening hours and closed days, used for fines and batch-loan due dates
+- **Taxonomy**, **translations editor**, **activity log**, **notifications** (email and Telegram)
+- **Users** — staff and member accounts, per-user sign-in methods
+- **Database tools** — health check, cleanup, backup / restore, Excel export
+- **Tools** — ISBN repair, duplicate books / authors / members, member-ID regeneration, PMB migration
+
+Press **Ctrl+K** (or ⌘K) anywhere in the admin area for quick search. The sidebar becomes a slide-out menu on phones. Each staff user can pick one of nine themes.
+
+### Member portal
+
+- **Discover** — public catalogue; matches every word across title, author, ISBN, category and more; filters, most-borrowed sort, similar books, ratings, AI chat search
+- **Shareable links** — `/en/discover?book=…`, `?q=…` and `?category=…` open the same view for anyone
+- **My Account** — digital library card with barcode, reading stats, next due date, fines, Telegram link
+- **My Loans** — current and past loans, due dates as a calendar file, and online renewal if enabled
+- **E-Library**, **book requests**, **reservations**, **fines**
+- **Shop** — cart, checkout and payment proof, when the bookstore is enabled
+- **Self-registration** — off by default, with optional staff approval
+
+### Online renewal
+
+Off by default: members are told to ask at the desk. Turn it on in **Settings → Online renewal** (`MEMBER_SELF_RENEW`). Members then can't renew a loan that is overdue, in-library only or at its renewal limit, or when their account is restricted or someone else is waiting for the book. Staff renewals at the desk follow the same **Circulation Rules**, but staff may override restrictions and waiting lists.
 
 ---
 
@@ -131,49 +161,61 @@ Open [http://localhost:3000](http://localhost:3000)
 
 | Role | Access |
 |---|---|
-| ADMIN | All pages, database tools, user management, settings |
-| LIBRARIAN | Books, members, circulation, ebooks, reports, export |
-| STAFF | Circulation (issue / return) only |
-| MEMBER | Own loans, discover, ebooks, requests |
+| ADMIN | Everything, including settings, users, calendar, database tools, logs and SQL reports |
+| LIBRARIAN | Everything STAFF can do, plus catalogue, stock, acquisitions, reports, circulation rules, translations |
+| STAFF | Dashboard, circulation, reservations, members, fines, processing, tasks, sale orders, AI assistant |
+| MEMBER | Own account, loans, fines, requests and orders; catalogue and e-books |
+
+Each role includes the ones below it. Borrower details are visible to staff only: public book endpoints never return who borrowed a book.
 
 ---
 
-## i18n (Bilingual English / Khmer)
+## Languages (English / Khmer / French)
 
 - All pages are under `app/[locale]/...` — routes are `/en/admin` or `/km/admin`
-- **Single source of truth:** `lib/locales.ts` — add a new language here only
-- Translation strings: `messages/en.json` and `messages/km.json`
+- Available languages are the files in `messages/` (`en.json`, `km.json`, `fr.json`); names and flags come from `lib/locale-meta.ts`
+- Strings can be edited, or translated with AI, in **Admin → Translations**
 - Enabled locales stored in DB (`ENABLED_LOCALES` setting); English is always on
 - Locale switching uses `window.location.href` for reliability across all router states
 
 ### Adding a new language
 
-1. Add an entry to `lib/locales.ts`
-2. Create `messages/{code}.json` (copy `en.json` as a starting point)
-3. Enable it in **Settings → Languages**
+1. Create the language in **Admin → Translations** (or copy `messages/en.json` to `messages/{code}.json` by hand). Translate the whole file.
+2. If the code isn't in `lib/locale-meta.ts` yet, add its native name and flag there.
+3. Enable it in **Settings → Languages**.
+4. Restart the server, because `proxy.ts` reads the list of message files at start-up.
 
 ---
 
 ## Settings
 
-All settings are stored in the `settings` table as key-value pairs.
+Settings are stored in the `Settings` table as key-value pairs. These are the main ones; the full list with defaults is in `app/api/settings/route.ts`, and [PROMPT.md](PROMPT.md) describes each.
+
+Loan days, limits, renewals and fine rates below are fallbacks: a matching **Circulation Rule** takes priority.
 
 | Key | Default | Description |
 |---|---|---|
 | `DEFAULT_LOAN_DAYS` | 14 | Days until take-home loan is due |
 | `FINE_PER_DAY` | 0.50 | Fine rate in USD per overdue day |
+| `FINES_ENABLED` | true | Turn all late fines on or off |
 | `MAX_RENEWALS` | 2 | Renewal limit per loan |
 | `MAX_LOANS_PER_MEMBER` | 3 | Active take-home loan quota |
 | `RESERVATION_EXPIRE_DAYS` | 7 | Days before unfulfilled reservation expires |
+| `MEMBER_SELF_RENEW` | false | Members can renew their own loans online |
+| `MEMBER_SELF_REGISTER` | false | Public sign-up for membership |
+| `MEMBER_ID_FORMAT` | MEM-{YYYY}-{RAND4} | Pattern for new member IDs |
+| `BOOK_SALE_ENABLED` | false | Bookstore / shop |
 | `LIBRARY_NAME` | PVD Library | Shown in header and sidebar |
 | `LIBRARY_EMAIL` | — | Contact info |
 | `LIBRARY_PHONE` | — | Contact info |
 | `BARCODE_PREFIX` | PVD | Prefix for generated barcodes |
 | `BARCODE_PADDING` | 6 | Zero-padding for barcode numbers |
-| `DEFAULT_STAFF_THEME` | ocean | UI theme (ocean / midnight / emerald) |
+| `DEFAULT_STAFF_THEME` | ocean | UI theme for new staff accounts (ocean / slate / academic / emerald / parchment / rosewood / graphite / midnight / terminal) |
 | `DEFAULT_STAFF_AUTH_STYLE` | split | Login page style (split / glass / minimal) |
 | `DEFAULT_STAFF_AUTH_METHODS` | all | Allowed auth methods (JSON array) |
 | `ENABLED_LOCALES` | all | Enabled UI languages (JSON array) |
+| `OPAC_THEME` | royal | Public catalogue theme (royal / forest / sunset) |
+| `TELEMETRY_ENABLED` | false | Opt-in version check-in with the maintainer |
 | `LIBRARY_LOGO` | — | Managed via `/api/settings/logo` (PNG/JPG/WebP/SVG ≤ 2 MB) |
 
 ---
@@ -188,9 +230,18 @@ pvd-library/
 │   │   │   ├── page.tsx        # Dashboard
 │   │   │   ├── books/          # Book catalog + copies + labels
 │   │   │   ├── ebooks/         # E-book management
+│   │   │   ├── serials/        # Magazines, subscriptions, issues
+│   │   │   ├── acquisitions/   # Vendors + purchase orders
+│   │   │   ├── stock/          # Receive, deploy, transfer copies
+│   │   │   ├── orders/         # Bookstore sale orders
 │   │   │   ├── members/        # Member management
 │   │   │   ├── circulation/    # Issue / return / active loans
+│   │   │   ├── circulation-rules/ # Loan policy by member type / material / branch
+│   │   │   ├── calendar/       # Opening hours + closed days
 │   │   │   ├── reservations/   # Reservation queue
+│   │   │   ├── book-requests/  # Member purchase suggestions
+│   │   │   ├── tasks/          # Staff task board
+│   │   │   ├── ai-assistant/   # AI assistant
 │   │   │   ├── fines/          # Fine management
 │   │   │   ├── baskets/        # Batch circulation baskets
 │   │   │   ├── inventory/      # Stock-take
@@ -199,49 +250,65 @@ pvd-library/
 │   │   │   ├── taxonomy/       # Authors, categories, publishers, locations
 │   │   │   ├── users/          # User accounts
 │   │   │   ├── notifications/  # Alert configuration
+│   │   │   ├── logs/           # Activity log
+│   │   │   ├── translations/   # UI string editor
+│   │   │   ├── tools/          # ISBN repair, duplicates, member IDs
+│   │   │   ├── migration/      # PMB import
 │   │   │   ├── database/       # Health, cleanup, backup, export
 │   │   │   └── settings/       # System settings
 │   │   ├── discover/           # Public book catalog
+│   │   ├── account/            # Library card, stats, profile
 │   │   ├── loans/              # Member's own loans
+│   │   ├── fines/              # Member's own fines
+│   │   ├── shop/               # Bookstore, cart, checkout, orders
+│   │   ├── print/              # Labels + member cards
 │   │   ├── ebooks/             # Member e-book access
 │   │   ├── requests/           # Member book requests
 │   │   ├── basket/             # Member basket view
 │   │   ├── auth/               # Login, verify
-│   │   └── member/             # Member login
+│   │   └── member/             # Member login + registration
 │   └── api/                    # All API routes
 ├── components/
-│   ├── admin/                  # Admin UI components (Sidebar, BookForm, etc.)
+│   ├── admin/                  # Admin UI components (Sidebar, CommandPalette, BookForm, etc.)
+│   ├── member/                 # Library card, Telegram link
 │   └── shared/                 # Shared components (LanguageToggle, etc.)
 ├── context/                    # React context providers (logo, name, locales)
-├── lib/                        # Server utilities (auth, prisma, rbac, utils)
+├── lib/                        # Shared utilities (auth, prisma, rbac, loan-renewal, themes, …)
 ├── i18n/                       # next-intl routing + request config
-├── messages/                   # i18n strings (en.json, km.json)
+├── messages/                   # i18n strings (en.json, km.json, fr.json)
 ├── prisma/
-│   └── schema.prisma           # Database schema (single source of truth)
+│   ├── schema.prisma           # Database schema (single source of truth)
+│   └── seed.ts                 # Sample data + admin account (erases existing data)
+├── proxy.ts                    # Locale prefix handling (Next.js 16 name for middleware)
 ├── public/
 │   └── uploads/                # User-uploaded files — gitignored
 ├── backups/                    # Local JSON snapshots — gitignored
-└── scripts/                    # Seed and utility scripts
+└── scripts/                    # Backup, restore, health, cleanup, export
 ```
 
 ---
 
 ## API Overview
 
+The main routes. [PROMPT.md](PROMPT.md) lists all of them.
+
 ### Books
 | Route | Methods | Notes |
 |---|---|---|
-| `/api/books` | GET, POST | Search (`?q=`, `?copies=true`), create |
-| `/api/books/[id]` | GET, PATCH, DELETE | Single book |
-| `/api/books/[id]/copies` | GET, POST | Copies list + basket membership |
-| `/api/books/[id]/barcode` | POST | Generate system barcode |
+| `/api/books` | GET, POST | Search (`?q=`, `?sort=popular`, `?copies=true`), create |
+| `/api/books/[id]` | GET, PATCH, DELETE | Single book; borrowers included for staff only |
+| `/api/books/[id]/similar` | GET | Similar books (public) |
+| `/api/books/[id]/copies` | GET, POST | Copies list + basket membership (staff only) |
+| `/api/books/[id]/barcode` | GET, POST | Generate system barcode |
 
 ### Circulation
 | Route | Methods | Notes |
 |---|---|---|
 | `/api/loans` | GET, POST | List / create single loan |
 | `/api/loans/batch` | POST | Multi-book batch loan |
-| `/api/loans/[id]` | GET, PATCH | Renew / return / mark lost |
+| `/api/loans/[id]` | PATCH | Staff: renew / return / mark lost |
+| `/api/loans/[id]/renew` | POST | Renew; members can only renew their own loans |
+| `/api/member/summary` | GET | Card, stats and next due date for the signed-in member |
 | `/api/reservations` | GET, POST | List / create |
 | `/api/reservations/[id]` | PATCH, DELETE | Update status |
 
@@ -257,6 +324,7 @@ pvd-library/
 | `/api/admin/db/health` | GET | Integrity scan |
 | `/api/admin/db/cleanup` | POST | Fix overdue, fines, copy counts (`dryRun` support) |
 | `/api/admin/db/backup` | GET, POST, DELETE | JSON snapshots |
+| `/api/admin/db/restore` | POST | Restore a backup |
 | `/api/admin/db/export` | GET | Excel export |
 
 ---
@@ -281,7 +349,7 @@ rd /s /q .next
 rm -rf .next
 ```
 
-The next `npm run dev` will rebuild automatically.
+`npm run dev` already does this each time it starts.
 
 ### Turbopack preload warnings in dev
 
@@ -311,9 +379,14 @@ Optional (for email magic links / notifications):
 EMAIL_SERVER_HOST=
 EMAIL_SERVER_PORT=
 EMAIL_SERVER_USER=
-EMAIL_SERVER_PASSWORD=
+EMAIL_SERVER_PASS=
+EMAIL_SERVER_SECURE=
 EMAIL_FROM=
 ```
+
+See `.env.example` for the Google, AI, ISBN, Telegram, scheduler and check-in variables.
+
+Due-date reminders need a daily call to `/api/cron/notifications` — see [SETUP.md](SETUP.md), section 7.
 
 ---
 
@@ -367,7 +440,8 @@ NEXTAUTH_URL="http://your-server-ip-or-domain:3000"
 npx prisma generate
 npx prisma db push
 
-# 5. Seed the admin account (first time only)
+# 5. Create the admin account + sample data
+#    NEW, EMPTY DATABASE ONLY — this deletes existing library data
 npm run db:seed
 
 # 6. Build for production
@@ -414,8 +488,11 @@ pm2 startup
 
 ### Update / redeploy
 
+Back up first, especially when `schema.prisma` has changed. If `prisma db push` warns about data loss, stop and read what it lists before accepting.
+
 ```bash
-git pull origin new-feature2
+npm run db:backup                # needs pg_dump for the SQL copy; JSON is always written
+git pull origin main
 npm install --legacy-peer-deps   # pick up any new packages
 npx prisma generate              # regenerate client if schema changed
 npx prisma db push               # apply any schema changes to the database
