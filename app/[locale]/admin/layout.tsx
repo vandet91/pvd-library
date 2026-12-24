@@ -1,5 +1,4 @@
-import Sidebar from "@/components/admin/Sidebar";
-import Header from "@/components/admin/Header";
+import AdminShell from "@/components/admin/AdminShell";
 import AdminBookSearchChat from "@/components/admin/AdminBookSearchChat";
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
@@ -28,18 +27,17 @@ export default async function AdminLayout({
   const aiAdminEnabled = aiAdminRow?.value !== "false"; // default true
 
   return (
-    <div className="flex h-screen overflow-hidden" style={{ background: "var(--page-bg)" }}>
-      <Sidebar role={session.user?.role ?? "STAFF"} />
-      <div className="flex-1 flex flex-col overflow-hidden">
-        <Header
-          title={libraryName}
-          adminName={session.user?.name ?? "Admin"}
-          adminEmail={session.user?.email ?? ""}
-          role={session.user?.role ?? "STAFF"}
-        />
-        <main className="flex-1 overflow-y-auto p-6">{children}</main>
-      </div>
+    <>
+      <AdminShell
+        role={session.user?.role ?? "STAFF"}
+        libraryName={libraryName}
+        adminName={session.user?.name ?? "Admin"}
+        adminEmail={session.user?.email ?? ""}
+        aiEnabled={aiAdminEnabled}
+      >
+        {children}
+      </AdminShell>
       {aiAdminEnabled && <AdminBookSearchChat />}
-    </div>
+    </>
   );
 }

@@ -33,7 +33,7 @@ export default function DashboardLoanChart({
   return (
     <ResponsiveContainer width="100%" height={210}>
       <LineChart data={data} margin={{ top: 5, right: 16, left: -24, bottom: 0 }}>
-        <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" vertical={false} />
+        <CartesianGrid strokeDasharray="3 3" stroke="var(--color-gray-200)" vertical={false} />
         <XAxis
           dataKey="day"
           tick={{ fontSize: 11, fill: "#9ca3af" }}
@@ -52,7 +52,9 @@ export default function DashboardLoanChart({
           contentStyle={{
             fontSize: 12,
             borderRadius: 8,
-            border: "1px solid #e5e7eb",
+            background: "var(--header-bg)",
+            color: "var(--color-gray-900)",
+            border: "1px solid var(--color-gray-200)",
             boxShadow: "0 4px 6px -1px rgb(0 0 0 / .06)",
           }}
           labelFormatter={(v) => `${dayLabel} ${v}`}
@@ -66,16 +68,16 @@ export default function DashboardLoanChart({
           type="monotone"
           dataKey="thisMonth"
           name={thisMonthLabel}
-          stroke="#6366f1"
+          stroke="var(--chart-accent, var(--accent))"
           strokeWidth={2.5}
           dot={false}
-          activeDot={{ r: 4, fill: "#6366f1" }}
+          activeDot={{ r: 4, fill: "var(--chart-accent, var(--accent))" }}
         />
         <Line
           type="monotone"
           dataKey="lastMonth"
           name={lastMonthLabel}
-          stroke="#d1d5db"
+          stroke="var(--color-gray-400)"
           strokeWidth={2}
           dot={false}
           strokeDasharray="5 3"

@@ -74,7 +74,11 @@
     "dedupBooks": "Dedup Books",
     "dedupAuthors": "Dedup Authors",
     "dedupMembers": "Dedup Members",
-    "regenMemberIds": "Regenerate Member IDs"
+    "regenMemberIds": "Regenerate Member IDs",
+    "groupDaily": "Daily work",
+    "groupCatalog": "Catalogue",
+    "groupStock": "Stock & sales",
+    "groupManage": "Management"
   },
   "processingQueue": {
     "pageTitle": "Processing Queue",
@@ -897,7 +901,14 @@
     "sortNewest": "Newest",
     "sortYearDesc": "Year ↓",
     "sortAvailableFirst": "Available first",
-    "audienceAll": "Audience — All"
+    "audienceAll": "Audience — All",
+    "sortPopular": "Most borrowed",
+    "share": "Share",
+    "linkCopied": "Link copied",
+    "linkCopyFailed": "Could not copy the link",
+    "shelf": "Shelf",
+    "similarBooks": "You may also like",
+    "close": "Close"
   },
   "shop": {
     "discover": "Discover",
@@ -964,7 +975,21 @@
     "fine": "Fine: ${amount} — {status}",
     "statusActive": "Active",
     "statusOverdue": "Overdue",
-    "statusReturned": "Returned"
+    "statusReturned": "Returned",
+    "renew": "Renew",
+    "renewing": "Renewing…",
+    "renewalsLeft": "{count, plural, one {# renewal left} other {# renewals left}}",
+    "renewedUntil": "Renewed. Now due {date}",
+    "renewFailed": "Could not renew this loan",
+    "addToCalendar": "Add due dates to calendar",
+    "calendarEvent": "Return to library: {title}",
+    "blockMAX_RENEWALS": "No renewals left",
+    "blockWAITING_LIST": "Another member is waiting for this book",
+    "blockRESTRICTED": "Your account is restricted. Please contact the librarian",
+    "blockOVERDUE": "Overdue books can't be renewed",
+    "blockIN_LIBRARY": "In-library use only",
+    "blockDISABLED": "Ask at the desk to renew",
+    "blockNOT_ACTIVE": "This loan is closed"
   },
   "baskets": {
     "title": "Book Baskets",
@@ -1092,7 +1117,9 @@
     "signOut": "Sign out",
     "usersPermissions": "Users & Permissions",
     "settings": "Settings",
-    "myTheme": "My Theme"
+    "myTheme": "My Theme",
+    "openMenu": "Open menu",
+    "quickSearch": "Search books, members, pages…"
   },
   "settings": {
     "title": "Settings",
@@ -1334,7 +1361,15 @@
     "webhookRegistering": "Registering…",
     "webhookRegister": "Register Webhook",
     "webhookRegistered": "✓ Webhook registered",
-    "loanPolicyNote": "These are global fallback defaults. When a loan is created, the system first checks your Circulation Rules for a matching rule. If a rule matches, its values override these settings."
+    "loanPolicyNote": "These are global fallback defaults. When a loan is created, the system first checks your Circulation Rules for a matching rule. If a rule matches, its values override these settings.",
+    "themeRosewoodName": "Rosewood",
+    "themeRosewoodDesc": "Deep rose — warm & confident",
+    "themeGraphiteName": "Graphite",
+    "themeGraphiteDesc": "Neutral dark — easy on the eyes",
+    "selfRenewLabel": "Online renewal",
+    "selfRenewHint": "Members can renew their own loans from the My Loans page. Renewal limits still apply, and books other members are waiting for can't be renewed.",
+    "selfRenewOn": "Members can renew online",
+    "selfRenewOff": "Renew at the desk only"
   },
   "acquisitions": {
     "title": "Acquisitions",
@@ -2304,5 +2339,45 @@
     "monthOct": "October",
     "monthNov": "November",
     "monthDec": "December"
+  },
+  "palette": {
+    "title": "Quick search",
+    "placeholder": "Search books, members or pages…",
+    "pages": "Pages",
+    "actions": "Actions",
+    "books": "Books",
+    "members": "Members",
+    "addBook": "Add a book",
+    "addMember": "Add a member",
+    "overdue": "Overdue",
+    "copies": "{available}/{total} available",
+    "failed": "Search failed. Check your connection and try again.",
+    "empty": "Nothing matches “{query}”"
+  },
+  "account": {
+    "title": "My Account",
+    "libraryCard": "Library card",
+    "cardHint": "Show this barcode at the desk to borrow books.",
+    "memberSince": "Member since {date}",
+    "validUntil": "Valid until {date}",
+    "expired": "Expired {date}",
+    "noExpiry": "No expiry date",
+    "typeSTUDENT": "Student",
+    "typeTEACHER": "Teacher",
+    "typeSTAFF": "Staff",
+    "typePUBLIC": "Public",
+    "borrowed": "On loan",
+    "overdue": "Overdue",
+    "readThisYear": "Read this year",
+    "readTotal": "Read in total",
+    "unpaidFines": "Unpaid fines: {amount}",
+    "viewFines": "View fines",
+    "nextDue": "Next due: {title}, {date}",
+    "myLoans": "My loans",
+    "discover": "Discover books",
+    "bookRequests": "Book requests",
+    "telegram": "Telegram notifications",
+    "loadFailed": "Could not load your library card. Refresh to try again.",
+    "noMember": "No library membership is linked to this login. Please contact the librarian."
   }
 }

@@ -31,6 +31,13 @@ export async function GET(
   });
   if (!ebook) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
+  // Same rule as the list endpoint: never reveal a protected file's URL.
+  // Members open protected files through /download, which checks their session.
+  if (!ebook.isPublic) {
+    const session = await auth();
+    if (!can(session?.user?.role, "LIBRARIAN")) ebook.fileUrl = "";
+  }
+
   // increment view count
   await prisma.ebook.update({ where: { id }, data: { views: { increment: 1 } } });
 

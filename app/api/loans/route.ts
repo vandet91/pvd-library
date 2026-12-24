@@ -6,6 +6,7 @@ import { addDays } from "date-fns";
 import { can } from "@/lib/rbac";
 import { logActivity, actorFromSession, Actions } from "@/lib/activity-log";
 import { notifyMember, tg } from "@/lib/telegram";
+import { checkRenewal } from "@/lib/loan-renewal";
 
 const loanSchema = z.object({
   memberId: z.string().min(1),
@@ -109,7 +110,17 @@ export async function GET(request: NextRequest) {
     orderBy: { createdAt: "desc" },
   });
 
-  return NextResponse.json(loans);
+  // Tell the UI which current loans can be renewed online, and why not
+  const withRenewal = await Promise.all(loans.map(async (loan) => {
+    if (loan.status !== "ACTIVE") return { ...loan, renewal: null };
+    const check = await checkRenewal({ ...loan, member }, { selfService: true });
+    return {
+      ...loan,
+      renewal: check.ok ? { ok: true, left: check.renewalsLeft } : { ok: false, code: check.code },
+    };
+  }));
+
+  return NextResponse.json(withRenewal);
 }
 
 export async function POST(request: NextRequest) {

@@ -5,6 +5,7 @@ import { can } from "@/lib/rbac";
 import { calculateFineWithCalendar } from "@/lib/calendar";
 import { logActivity, actorFromSession, Actions } from "@/lib/activity-log";
 import { notifyMember, tg } from "@/lib/telegram";
+import { checkRenewal, applyRenewal, RENEWAL_INCLUDE } from "@/lib/loan-renewal";
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth();
@@ -168,28 +169,14 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   }
 
   if (body.action === "renew") {
-    const loan = await prisma.loan.findUnique({ where: { id } });
+    const loan = await prisma.loan.findUnique({ where: { id }, include: RENEWAL_INCLUDE });
     if (!loan) return NextResponse.json({ error: "Loan not found" }, { status: 404 });
-    if (loan.status === "RETURNED") return NextResponse.json({ error: "Cannot renew a returned loan" }, { status: 400 });
-    if (loan.loanType === "IN_LIBRARY") return NextResponse.json({ error: "In-library loans cannot be renewed — the book must be returned today" }, { status: 400 });
-    if (loan.dueDate < new Date()) return NextResponse.json({ error: "Overdue loans cannot be renewed — please return the book and pay any fines first" }, { status: 400 });
 
-    const maxRenewalRow = await prisma.settings.findUnique({ where: { key: "MAX_RENEWALS" } });
-    const maxRenewals = Number(maxRenewalRow?.value ?? 2);
-    if (loan.renewalCount >= maxRenewals) {
-      return NextResponse.json({ error: `Maximum renewals (${maxRenewals}) reached` }, { status: 400 });
-    }
+    const check = await checkRenewal(loan, { selfService: false });
+    if (!check.ok) return NextResponse.json({ error: check.error }, { status: 400 });
 
-    const loanDaysRow = await prisma.settings.findUnique({ where: { key: "DEFAULT_LOAN_DAYS" } });
-    const loanDays = Number(loanDaysRow?.value ?? 14);
-    const base = new Date(Math.max(Date.now(), loan.dueDate.getTime()));
-    base.setDate(base.getDate() + loanDays);
-
-    const updated = await prisma.loan.update({
-      where: { id },
-      data: { dueDate: base, renewalCount: { increment: 1 }, status: "ACTIVE" },
-      include: { member: true, book: { select: { title: true } } },
-    });
+    const updated = await applyRenewal(loan, check.renewalDays);
+    if (!updated) return NextResponse.json({ error: "This loan was just updated — please refresh" }, { status: 409 });
     await logActivity(actorFromSession(session), Actions.LOAN_RENEWED, {
       entityType: "Loan",
       entityId:   id,

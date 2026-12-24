@@ -11,11 +11,27 @@ const FOOTER_KEYS = [
   "LIBRARY_WHATSAPP", "LIBRARY_WEBSITE",
 ];
 
-export default async function DiscoverPage() {
+/** First value of a query-string param, trimmed. */
+const param = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)?.trim() ?? "";
+
+export default async function DiscoverPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const sp     = await searchParams;
+  const bookId = param(sp.book);
   const keys = ["OPAC_THEME", "OPAC_FULL_WIDTH", "OPAC_PAGE_BG", "OPAC_FONT", "OPAC_FONT_EN", "OPAC_FONT_KM", "OPAC_CUSTOM_FONTS", "BOOK_SALE_ENABLED", "AI_SEARCH_MEMBER", "PUBLIC_PAGINATION_MODE", "PUBLIC_PAGINATION_LIMIT", "BOOK_COVER_STYLE", "BOOK_COVER_FRAME", ...FOOTER_KEYS];
-  const [rows, categories] = await Promise.all([
+  const [rows, categories, sharedBook] = await Promise.all([
     prisma.settings.findMany({ where: { key: { in: keys } } }),
     prisma.category.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    // /discover?book=ID — a shared link opens straight on that book
+    bookId
+      ? prisma.book.findUnique({
+          where:   { id: bookId },
+          include: { category: true, author: true, coAuthors: true, shelfLocation: { select: { name: true } } },
+        })
+      : null,
   ]);
   const s = Object.fromEntries(rows.map((r) => [r.key, r.value]));
 
@@ -31,6 +47,9 @@ export default async function DiscoverPage() {
         </>
       )}
     <DiscoverClient
+      initialQuery={param(sp.q)}
+      initialCategoryId={categories.some((c) => c.id === param(sp.category)) ? param(sp.category) : ""}
+      initialBook={sharedBook}
       opacTheme={s.OPAC_THEME ?? "royal"}
       fullWidth={s.OPAC_FULL_WIDTH === "true"}
       pageBg={(s.OPAC_PAGE_BG ?? "light") as "light" | "white" | "dark"}

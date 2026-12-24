@@ -19,6 +19,79 @@
 }
 
 /* ══════════════════════════════════════════════════════════════
+   SHARED — status colours on dark themes
+   Tints become translucent and tinted text becomes light, for every
+   hue the UI uses. Theme-specific blocks below may override these.
+══════════════════════════════════════════════════════════════ */
+:is([data-theme="midnight"], [data-theme="terminal"], [data-theme="graphite"]) {
+  color-scheme: dark;
+  --color-red-50: color-mix(in srgb, var(--color-red-500) 12%, transparent);
+  --color-red-100: color-mix(in srgb, var(--color-red-500) 20%, transparent);
+  --color-red-200: color-mix(in srgb, var(--color-red-500) 34%, transparent);
+  --color-orange-50: color-mix(in srgb, var(--color-orange-500) 12%, transparent);
+  --color-orange-100: color-mix(in srgb, var(--color-orange-500) 20%, transparent);
+  --color-orange-200: color-mix(in srgb, var(--color-orange-500) 34%, transparent);
+  --color-amber-50: color-mix(in srgb, var(--color-amber-500) 12%, transparent);
+  --color-amber-100: color-mix(in srgb, var(--color-amber-500) 20%, transparent);
+  --color-amber-200: color-mix(in srgb, var(--color-amber-500) 34%, transparent);
+  --color-yellow-50: color-mix(in srgb, var(--color-yellow-500) 12%, transparent);
+  --color-yellow-100: color-mix(in srgb, var(--color-yellow-500) 20%, transparent);
+  --color-yellow-200: color-mix(in srgb, var(--color-yellow-500) 34%, transparent);
+  --color-green-50: color-mix(in srgb, var(--color-green-500) 12%, transparent);
+  --color-green-100: color-mix(in srgb, var(--color-green-500) 20%, transparent);
+  --color-green-200: color-mix(in srgb, var(--color-green-500) 34%, transparent);
+  --color-emerald-50: color-mix(in srgb, var(--color-emerald-500) 12%, transparent);
+  --color-emerald-100: color-mix(in srgb, var(--color-emerald-500) 20%, transparent);
+  --color-emerald-200: color-mix(in srgb, var(--color-emerald-500) 34%, transparent);
+  --color-teal-50: color-mix(in srgb, var(--color-teal-500) 12%, transparent);
+  --color-teal-100: color-mix(in srgb, var(--color-teal-500) 20%, transparent);
+  --color-teal-200: color-mix(in srgb, var(--color-teal-500) 34%, transparent);
+  --color-cyan-50: color-mix(in srgb, var(--color-cyan-500) 12%, transparent);
+  --color-cyan-100: color-mix(in srgb, var(--color-cyan-500) 20%, transparent);
+  --color-cyan-200: color-mix(in srgb, var(--color-cyan-500) 34%, transparent);
+  --color-sky-50: color-mix(in srgb, var(--color-sky-500) 12%, transparent);
+  --color-sky-100: color-mix(in srgb, var(--color-sky-500) 20%, transparent);
+  --color-sky-200: color-mix(in srgb, var(--color-sky-500) 34%, transparent);
+  --color-blue-50: color-mix(in srgb, var(--color-blue-500) 12%, transparent);
+  --color-blue-100: color-mix(in srgb, var(--color-blue-500) 20%, transparent);
+  --color-blue-200: color-mix(in srgb, var(--color-blue-500) 34%, transparent);
+  --color-indigo-50: color-mix(in srgb, var(--color-indigo-500) 12%, transparent);
+  --color-indigo-100: color-mix(in srgb, var(--color-indigo-500) 20%, transparent);
+  --color-indigo-200: color-mix(in srgb, var(--color-indigo-500) 34%, transparent);
+  --color-violet-50: color-mix(in srgb, var(--color-violet-500) 12%, transparent);
+  --color-violet-100: color-mix(in srgb, var(--color-violet-500) 20%, transparent);
+  --color-violet-200: color-mix(in srgb, var(--color-violet-500) 34%, transparent);
+  --color-purple-50: color-mix(in srgb, var(--color-purple-500) 12%, transparent);
+  --color-purple-100: color-mix(in srgb, var(--color-purple-500) 20%, transparent);
+  --color-purple-200: color-mix(in srgb, var(--color-purple-500) 34%, transparent);
+  --color-fuchsia-50: color-mix(in srgb, var(--color-fuchsia-500) 12%, transparent);
+  --color-fuchsia-100: color-mix(in srgb, var(--color-fuchsia-500) 20%, transparent);
+  --color-fuchsia-200: color-mix(in srgb, var(--color-fuchsia-500) 34%, transparent);
+  --color-pink-50: color-mix(in srgb, var(--color-pink-500) 12%, transparent);
+  --color-pink-100: color-mix(in srgb, var(--color-pink-500) 20%, transparent);
+  --color-pink-200: color-mix(in srgb, var(--color-pink-500) 34%, transparent);
+  --color-rose-50: color-mix(in srgb, var(--color-rose-500) 12%, transparent);
+  --color-rose-100: color-mix(in srgb, var(--color-rose-500) 20%, transparent);
+  --color-rose-200: color-mix(in srgb, var(--color-rose-500) 34%, transparent);
+}
+:is([data-theme="midnight"], [data-theme="terminal"], [data-theme="graphite"]) :is(.text-red-600, .text-red-700, .text-red-800, .text-red-900) { color: var(--color-red-300); }
+:is([data-theme="midnight"], [data-theme="terminal"], [data-theme="graphite"]) :is(.text-orange-600, .text-orange-700, .text-orange-800, .text-orange-900) { color: var(--color-orange-300); }
+:is([data-theme="midnight"], [data-theme="terminal"], [data-theme="graphite"]) :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900) { color: var(--color-amber-300); }
+:is([data-theme="midnight"], [data-theme="terminal"], [data-theme="graphite"]) :is(.text-yellow-600, .text-yellow-700, .text-yellow-800, .text-yellow-900) { color: var(--color-yellow-300); }
+:is([data-theme="midnight"], [data-theme="terminal"], [data-theme="graphite"]) :is(.text-green-600, .text-green-700, .text-green-800, .text-green-900) { color: var(--color-green-300); }
+:is([data-theme="midnight"], [data-theme="terminal"], [data-theme="graphite"]) :is(.text-emerald-600, .text-emerald-700, .text-emerald-800, .text-emerald-900) { color: var(--color-emerald-300); }
+:is([data-theme="midnight"], [data-theme="terminal"], [data-theme="graphite"]) :is(.text-teal-600, .text-teal-700, .text-teal-800, .text-teal-900) { color: var(--color-teal-300); }
+:is([data-theme="midnight"], [data-theme="terminal"], [data-theme="graphite"]) :is(.text-cyan-600, .text-cyan-700, .text-cyan-800, .text-cyan-900) { color: var(--color-cyan-300); }
+:is([data-theme="midnight"], [data-theme="terminal"], [data-theme="graphite"]) :is(.text-sky-600, .text-sky-700, .text-sky-800, .text-sky-900) { color: var(--color-sky-300); }
+:is([data-theme="midnight"], [data-theme="terminal"], [data-theme="graphite"]) :is(.text-blue-600, .text-blue-700, .text-blue-800, .text-blue-900) { color: var(--color-blue-300); }
+:is([data-theme="midnight"], [data-theme="terminal"], [data-theme="graphite"]) :is(.text-indigo-600, .text-indigo-700, .text-indigo-800, .text-indigo-900) { color: var(--color-indigo-300); }
+:is([data-theme="midnight"], [data-theme="terminal"], [data-theme="graphite"]) :is(.text-violet-600, .text-violet-700, .text-violet-800, .text-violet-900) { color: var(--color-violet-300); }
+:is([data-theme="midnight"], [data-theme="terminal"], [data-theme="graphite"]) :is(.text-purple-600, .text-purple-700, .text-purple-800, .text-purple-900) { color: var(--color-purple-300); }
+:is([data-theme="midnight"], [data-theme="terminal"], [data-theme="graphite"]) :is(.text-fuchsia-600, .text-fuchsia-700, .text-fuchsia-800, .text-fuchsia-900) { color: var(--color-fuchsia-300); }
+:is([data-theme="midnight"], [data-theme="terminal"], [data-theme="graphite"]) :is(.text-pink-600, .text-pink-700, .text-pink-800, .text-pink-900) { color: var(--color-pink-300); }
+:is([data-theme="midnight"], [data-theme="terminal"], [data-theme="graphite"]) :is(.text-rose-600, .text-rose-700, .text-rose-800, .text-rose-900) { color: var(--color-rose-300); }
+
+/* ══════════════════════════════════════════════════════════════
    THEME 2 — Midnight (dark violet / deep space)
 ══════════════════════════════════════════════════════════════ */
 [data-theme="midnight"] {
@@ -464,6 +537,204 @@
 [data-theme="terminal"] .border-gray-100 { border-color: #1e2e1e; }
 
 /* ══════════════════════════════════════════════════════════════
+   THEME 8 — Rosewood (deep rose on near-neutral)
+══════════════════════════════════════════════════════════════ */
+[data-theme="rosewood"] {
+  --sidebar:            #4c0f22;
+  --sidebar-foreground: #ffffff;
+  --header-bg:          #ffffff;
+  --header-border:      #efe2e6;
+  --page-bg:            #fbf8f9;
+  --accent:             #be123c;
+  --accent-hover:       #9f1239;
+  --accent-fg:          #ffffff;
+  --login-from:         #4c0f22;
+  --login-to:           #9f1239;
+  --login-mid:          #be123c;
+}
+[data-theme="rosewood"] .bg-blue-900,
+[data-theme="rosewood"] .bg-indigo-600 { background-color: var(--accent) !important; }
+[data-theme="rosewood"] .hover\:bg-blue-800:hover,
+[data-theme="rosewood"] .hover\:bg-indigo-700:hover { background-color: var(--accent-hover) !important; }
+[data-theme="rosewood"] .focus\:ring-blue-500:focus,
+[data-theme="rosewood"] .focus\:ring-indigo-500:focus { --tw-ring-color: var(--accent) !important; }
+[data-theme="rosewood"] .text-blue-900 { color: #9f1239 !important; }
+
+/* ══════════════════════════════════════════════════════════════
+   THEME 9 — Graphite (neutral dark)
+══════════════════════════════════════════════════════════════ */
+[data-theme="graphite"] {
+  --sidebar:            #111113;
+  --sidebar-foreground: #f4f4f5;
+  --header-bg:          #1f1f23;
+  --header-border:      #34343a;
+  --page-bg:            #18181b;
+  --accent:             #2563eb;
+  --accent-hover:       #1d4ed8;
+  --accent-fg:          #ffffff;
+  --chart-accent:       #60a5fa;
+  --login-from:         #111113;
+  --login-to:           #27272a;
+  --login-mid:          #3f3f46;
+
+  --background:         #18181b;
+  --foreground:         #f4f4f5;
+
+  --color-gray-50:  #1c1c20;
+  --color-gray-100: #2a2a2f;
+  --color-gray-200: #37373e;
+  --color-gray-300: #4b4b54;
+  --color-gray-400: #8b8b96;
+  --color-gray-500: #a1a1ab;
+  --color-gray-600: #b9b9c2;
+  --color-gray-700: #d0d0d7;
+  --color-gray-800: #e4e4e9;
+  --color-gray-900: #f4f4f5;
+}
+[data-theme="graphite"] .bg-white     { background-color: #232327; }
+[data-theme="graphite"] .bg-white\/60 { background-color: rgba(35,35,39,.60); }
+[data-theme="graphite"] input:not([type="checkbox"]):not([type="radio"]):not(.palette-input),
+[data-theme="graphite"] textarea,
+[data-theme="graphite"] select { background-color: #1c1c20; color: #e4e4e9; border-color: #4b4b54; }
+[data-theme="graphite"] .admin-header-panel { background-color: #2a2a2f !important; border-color: #3f3f47 !important; }
+[data-theme="graphite"] .text-gray-300 { color: #7d7d88; }
+[data-theme="graphite"] .bg-blue-900,
+[data-theme="graphite"] .bg-indigo-600 { background-color: var(--accent) !important; }
+[data-theme="graphite"] .hover\:bg-blue-800:hover,
+[data-theme="graphite"] .hover\:bg-indigo-700:hover { background-color: var(--accent-hover) !important; }
+[data-theme="graphite"] .focus\:ring-blue-500:focus,
+[data-theme="graphite"] .focus\:ring-indigo-500:focus { --tw-ring-color: var(--accent) !important; }
+
+/* Solid dark-grey buttons and toasts use gray-800/900, which are light here */
+:is([data-theme="midnight"], [data-theme="terminal"], [data-theme="graphite"]) :is(.bg-gray-800, .bg-gray-900).text-white { background-color: #3f3f46; }
+
+/* ══════════════════════════════════════════════════════════════
+   Accent ramps — in the admin area, indigo/blue tints follow the theme
+══════════════════════════════════════════════════════════════ */
+[data-theme="emerald"] .admin-shell {
+  --color-indigo-50: color-mix(in srgb, #059669 8%, white);
+  --color-indigo-100: color-mix(in srgb, #059669 15%, white);
+  --color-indigo-200: color-mix(in srgb, #059669 30%, white);
+  --color-indigo-300: color-mix(in srgb, #059669 48%, white);
+  --color-indigo-400: color-mix(in srgb, #059669 68%, white);
+  --color-indigo-500: color-mix(in srgb, #059669 85%, white);
+  --color-indigo-600: #059669;
+  --color-indigo-700: #047857;
+  --color-indigo-800: #047857;
+  --color-blue-50: color-mix(in srgb, #059669 8%, white);
+  --color-blue-100: color-mix(in srgb, #059669 15%, white);
+  --color-blue-200: color-mix(in srgb, #059669 30%, white);
+  --color-blue-300: color-mix(in srgb, #059669 48%, white);
+  --color-blue-400: color-mix(in srgb, #059669 68%, white);
+  --color-blue-500: color-mix(in srgb, #059669 85%, white);
+  --color-blue-600: #059669;
+  --color-blue-700: #047857;
+  --color-blue-800: #047857;
+}
+[data-theme="academic"] .admin-shell {
+  --color-indigo-50: color-mix(in srgb, #0f766e 8%, white);
+  --color-indigo-100: color-mix(in srgb, #0f766e 15%, white);
+  --color-indigo-200: color-mix(in srgb, #0f766e 30%, white);
+  --color-indigo-300: color-mix(in srgb, #0f766e 48%, white);
+  --color-indigo-400: color-mix(in srgb, #0f766e 68%, white);
+  --color-indigo-500: color-mix(in srgb, #0f766e 85%, white);
+  --color-indigo-600: #0f766e;
+  --color-indigo-700: #0d6460;
+  --color-indigo-800: #0d6460;
+  --color-blue-50: color-mix(in srgb, #0f766e 8%, white);
+  --color-blue-100: color-mix(in srgb, #0f766e 15%, white);
+  --color-blue-200: color-mix(in srgb, #0f766e 30%, white);
+  --color-blue-300: color-mix(in srgb, #0f766e 48%, white);
+  --color-blue-400: color-mix(in srgb, #0f766e 68%, white);
+  --color-blue-500: color-mix(in srgb, #0f766e 85%, white);
+  --color-blue-600: #0f766e;
+  --color-blue-700: #0d6460;
+  --color-blue-800: #0d6460;
+}
+[data-theme="parchment"] .admin-shell {
+  --color-indigo-50: color-mix(in srgb, #b45309 8%, white);
+  --color-indigo-100: color-mix(in srgb, #b45309 15%, white);
+  --color-indigo-200: color-mix(in srgb, #b45309 30%, white);
+  --color-indigo-300: color-mix(in srgb, #b45309 48%, white);
+  --color-indigo-400: color-mix(in srgb, #b45309 68%, white);
+  --color-indigo-500: color-mix(in srgb, #b45309 85%, white);
+  --color-indigo-600: #b45309;
+  --color-indigo-700: #92400e;
+  --color-indigo-800: #92400e;
+  --color-blue-50: color-mix(in srgb, #b45309 8%, white);
+  --color-blue-100: color-mix(in srgb, #b45309 15%, white);
+  --color-blue-200: color-mix(in srgb, #b45309 30%, white);
+  --color-blue-300: color-mix(in srgb, #b45309 48%, white);
+  --color-blue-400: color-mix(in srgb, #b45309 68%, white);
+  --color-blue-500: color-mix(in srgb, #b45309 85%, white);
+  --color-blue-600: #b45309;
+  --color-blue-700: #92400e;
+  --color-blue-800: #92400e;
+}
+[data-theme="slate"] .admin-shell {
+  --color-indigo-50: color-mix(in srgb, #0284c7 8%, white);
+  --color-indigo-100: color-mix(in srgb, #0284c7 15%, white);
+  --color-indigo-200: color-mix(in srgb, #0284c7 30%, white);
+  --color-indigo-300: color-mix(in srgb, #0284c7 48%, white);
+  --color-indigo-400: color-mix(in srgb, #0284c7 68%, white);
+  --color-indigo-500: color-mix(in srgb, #0284c7 85%, white);
+  --color-indigo-600: #0284c7;
+  --color-indigo-700: #0369a1;
+  --color-indigo-800: #0369a1;
+  --color-blue-50: color-mix(in srgb, #0284c7 8%, white);
+  --color-blue-100: color-mix(in srgb, #0284c7 15%, white);
+  --color-blue-200: color-mix(in srgb, #0284c7 30%, white);
+  --color-blue-300: color-mix(in srgb, #0284c7 48%, white);
+  --color-blue-400: color-mix(in srgb, #0284c7 68%, white);
+  --color-blue-500: color-mix(in srgb, #0284c7 85%, white);
+  --color-blue-600: #0284c7;
+  --color-blue-700: #0369a1;
+  --color-blue-800: #0369a1;
+}
+[data-theme="rosewood"] .admin-shell {
+  --color-indigo-50: color-mix(in srgb, #be123c 8%, white);
+  --color-indigo-100: color-mix(in srgb, #be123c 15%, white);
+  --color-indigo-200: color-mix(in srgb, #be123c 30%, white);
+  --color-indigo-300: color-mix(in srgb, #be123c 48%, white);
+  --color-indigo-400: color-mix(in srgb, #be123c 68%, white);
+  --color-indigo-500: color-mix(in srgb, #be123c 85%, white);
+  --color-indigo-600: #be123c;
+  --color-indigo-700: #9f1239;
+  --color-indigo-800: #9f1239;
+  --color-blue-50: color-mix(in srgb, #be123c 8%, white);
+  --color-blue-100: color-mix(in srgb, #be123c 15%, white);
+  --color-blue-200: color-mix(in srgb, #be123c 30%, white);
+  --color-blue-300: color-mix(in srgb, #be123c 48%, white);
+  --color-blue-400: color-mix(in srgb, #be123c 68%, white);
+  --color-blue-500: color-mix(in srgb, #be123c 85%, white);
+  --color-blue-600: #be123c;
+  --color-blue-700: #9f1239;
+  --color-blue-800: #9f1239;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   Admin shell — shared polish
+══════════════════════════════════════════════════════════════ */
+.admin-shell * { scrollbar-width: thin; }
+.admin-shell main { scrollbar-color: var(--color-gray-300) transparent; }
+.admin-shell aside * { scrollbar-color: rgba(255,255,255,.22) transparent; }
+.admin-shell :is(a, button):focus-visible { outline: 2px solid var(--chart-accent, var(--accent)); outline-offset: 2px; }
+.admin-shell aside :is(a, button):focus-visible { outline-color: #fff; outline-offset: -2px; }
+
+/* The palette has one always-focused field, so it needs no ring or box */
+.palette-input,
+:is([data-theme]) input.palette-input { background: transparent !important; outline: none; border: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
    GLOBAL
 ══════════════════════════════════════════════════════════════ */
 
@@ -559,8 +830,8 @@ body {
 .page-dark .text-gray-800  { color: #f1f5f9 !important; }
 .page-dark .text-gray-700  { color: #cbd5e1 !important; }
 .page-dark .text-gray-600  { color: #94a3b8 !important; }
-.page-dark .text-gray-500  { color: #64748b !important; }
-.page-dark .text-gray-400  { color: #475569 !important; }
+.page-dark .text-gray-500  { color: #94a3b8 !important; }
+.page-dark .text-gray-400  { color: #8090a7 !important; }
 .page-dark .text-gray-300  { color: #334155 !important; }
 
 /* Card / surface colours */

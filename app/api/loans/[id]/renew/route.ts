@@ -1,65 +1,49 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
-import { resolveCirculationRule } from "@/lib/circulation-rules";
+import { can } from "@/lib/rbac";
+import { logActivity, actorFromSession, Actions } from "@/lib/activity-log";
+import { notifyMember, tg } from "@/lib/telegram";
+import { checkRenewal, applyRenewal, RENEWAL_INCLUDE } from "@/lib/loan-renewal";
 
-/* POST /api/loans/[id]/renew  — extend due date using circulation rule */
+/**
+ * POST /api/loans/[id]/renew — extend the due date using the circulation rule.
+ * Staff may renew any loan; members may renew only their own.
+ */
 export async function POST(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const session = await auth();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await params;
+  const isStaff = can(session.user.role, "STAFF");
 
-  const loan = await prisma.loan.findUnique({
-    where: { id },
-    include: {
-      member: { select: { memberType: true } },
-      book:   { select: { title: true, materialType: true } },
-    },
-  });
+  const loan = await prisma.loan.findUnique({ where: { id }, include: RENEWAL_INCLUDE });
 
-  if (!loan)
+  // Same 404 for "missing" and "someone else's" so loan IDs can't be probed
+  if (!loan || (!isStaff && loan.member.userId !== session.user.id))
     return NextResponse.json({ error: "Loan not found" }, { status: 404 });
 
-  if (loan.status === "RETURNED")
-    return NextResponse.json({ error: "Cannot renew a returned loan" }, { status: 400 });
+  const check = await checkRenewal(loan, { selfService: !isStaff });
+  if (!check.ok)
+    return NextResponse.json({ error: check.error, code: check.code }, { status: 400 });
 
-  if (loan.loanType === "IN_LIBRARY")
-    return NextResponse.json({ error: "In-library loans cannot be renewed — the book must be returned today" }, { status: 400 });
+  const updated = await applyRenewal(loan, check.renewalDays);
+  if (!updated)
+    return NextResponse.json({ error: "This loan was just updated — please refresh" }, { status: 409 });
 
-  if (loan.dueDate < new Date())
-    return NextResponse.json({ error: "Overdue loans cannot be renewed — please return the book and pay any fines first" }, { status: 400 });
-
-  const rule = await resolveCirculationRule({
-    memberType:   loan.member.memberType,
-    materialType: loan.book.materialType,
-    branchId:     loan.branchId,
+  await logActivity(actorFromSession(session), Actions.LOAN_RENEWED, {
+    entityType: "Loan",
+    entityId:   id,
+    entityName: `${updated.book.title} — ${updated.member.name}`,
+    detail:     { renewalCount: updated.renewalCount, newDueDate: updated.dueDate, selfService: !isStaff },
   });
+  notifyMember(
+    updated.memberId,
+    tg.renewed(updated.member.name, updated.book.title, updated.dueDate, updated.renewalCount),
+  ).catch(() => {});
 
-  if (loan.renewalCount >= rule.maxRenewals) {
-    return NextResponse.json(
-      { error: `Maximum renewals (${rule.maxRenewals}) reached` },
-      { status: 400 },
-    );
-  }
-
-  /* Extend due date from today or current due date (whichever is later) */
-  const base       = new Date(Math.max(Date.now(), loan.dueDate.getTime()));
-  const newDueDate = new Date(base);
-  newDueDate.setDate(newDueDate.getDate() + rule.renewalDays);
-
-  const updated = await prisma.loan.update({
-    where: { id },
-    data: {
-      dueDate:      newDueDate,
-      renewalCount: { increment: 1 },
-      status:       "ACTIVE",
-    },
-    include: { member: true, book: { select: { title: true } } },
-  });
-
-  return NextResponse.json(updated);
+  return NextResponse.json({ id: updated.id, dueDate: updated.dueDate, renewalCount: updated.renewalCount });
 }

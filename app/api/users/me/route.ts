@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { z } from "zod";
+import { THEME_IDS } from "@/lib/themes";
 
 /** GET /api/users/me — return the current user's preferences */
 export async function GET() {
@@ -22,7 +23,7 @@ export async function GET() {
 }
 
 const prefSchema = z.object({
-  theme:     z.enum(["ocean", "midnight", "emerald", "academic"]).optional(),
+  theme:     z.enum(THEME_IDS).optional(),
   authStyle: z.enum(["split", "glass", "minimal"]).optional(),
 });
 

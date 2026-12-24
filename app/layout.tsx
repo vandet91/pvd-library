@@ -6,6 +6,7 @@ import Providers from "@/components/Providers";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getEnabledLocales } from "@/lib/get-enabled-locales";
+import { isThemeName, type ThemeName } from "@/lib/themes";
 import "./globals.css";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist" });
@@ -22,8 +23,6 @@ export const metadata: Metadata = {
   description: "Library Management System",
 };
 
-const VALID_THEMES = ["ocean", "midnight", "emerald", "academic", "parchment", "slate", "terminal"] as const;
-type ThemeName = typeof VALID_THEMES[number];
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   // Prefer the user's DB-stored theme (in JWT) over the cookie fallback.
@@ -34,11 +33,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 
   const cookieStore = await cookies();
   const rawCookie   = cookieStore.get("pvd-theme")?.value ?? "";
-  const cookieTheme = (VALID_THEMES.includes(rawCookie as ThemeName) ? rawCookie : "") as ThemeName | "";
-  const userTheme   = session?.user?.theme as ThemeName | null | undefined;
+  const cookieTheme = isThemeName(rawCookie) ? rawCookie : "";
+  const userTheme   = session?.user?.theme;
 
   let theme: ThemeName;
-  if (userTheme && VALID_THEMES.includes(userTheme)) {
+  if (isThemeName(userTheme)) {
     // Logged-in user with a personal theme stored in DB
     theme = userTheme;
   } else if (session && cookieTheme) {
@@ -48,7 +47,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     // Unauthenticated (login page, etc.) — use library's configured login theme
     const row = await prisma.settings.findUnique({ where: { key: "DEFAULT_STAFF_THEME" } });
     const raw = row?.value ?? "ocean";
-    theme = (VALID_THEMES.includes(raw as ThemeName) ? raw : "ocean") as ThemeName;
+    theme = isThemeName(raw) ? raw : "ocean";
   }
 
   // Locale for the <html lang=""> attribute — set by proxy.ts as a request header.

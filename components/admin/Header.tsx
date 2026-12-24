@@ -7,9 +7,10 @@ import Link from "next/link";
 import {
   Bell, Globe, ChevronDown, User, Settings, LogOut,
   AlertTriangle, Clock, CheckCircle2, Loader2, Inbox, CalendarClock,
-  KeyRound, Eye, EyeOff, CheckCircle,
+  KeyRound, Eye, EyeOff, CheckCircle, Menu, Search,
 } from "lucide-react";
-import { useTheme, type ThemeName } from "@/components/ThemeProvider";
+import { useTheme } from "@/components/ThemeProvider";
+import { THEMES } from "@/lib/themes";
 import { useEnabledLocales } from "@/context/enabled-locales";
 
 interface HeaderProps {
@@ -17,6 +18,8 @@ interface HeaderProps {
   adminName?:  string;
   adminEmail?: string;
   role?:       string;
+  onMenuClick:   () => void;
+  onSearchClick: () => void;
 }
 
 const ROLE_LABEL: Record<string, string> = {
@@ -73,7 +76,7 @@ const notifBg: Record<Notification["type"], string> = {
 /* ══════════════════════════════════════════════════════════════════════════
    HEADER
 ══════════════════════════════════════════════════════════════════════════ */
-export default function Header({ title, adminName = "Admin", adminEmail = "", role = "STAFF" }: HeaderProps) {
+export default function Header({ title, adminName = "Admin", adminEmail = "", role = "STAFF", onMenuClick, onSearchClick }: HeaderProps) {
   const locale = useLocale();
   const th     = useTranslations("header");
 
@@ -168,24 +171,34 @@ export default function Header({ title, adminName = "Admin", adminEmail = "", ro
     .toUpperCase()
     .slice(0, 2);
 
-  const THEME_SWATCHES: { id: ThemeName; color: string; label: string }[] = [
-    { id: "ocean",     color: "#1d4ed8", label: "Ocean"     },
-    { id: "midnight",  color: "#7c3aed", label: "Midnight"  },
-    { id: "emerald",   color: "#059669", label: "Emerald"   },
-    { id: "academic",  color: "#0f766e", label: "Academic"  },
-    { id: "parchment", color: "#b45309", label: "Parchment" },
-    { id: "slate",     color: "#0284c7", label: "Slate"     },
-    { id: "terminal",  color: "#22c55e", label: "Terminal"  },
-  ];
-
   /* ── render ── */
   return (
     <header
-      className="admin-header h-16 border-b px-6 flex items-center justify-between z-30 relative"
+      className="admin-header h-16 flex-shrink-0 border-b px-3 md:px-6 flex items-center justify-between gap-3 z-30 relative"
       style={{ backgroundColor: "var(--header-bg)", borderColor: "var(--header-border)" }}
     >
       {/* left */}
-      <h1 className="admin-header-title text-xl font-semibold text-gray-800 truncate">{title}</h1>
+      <div className="flex items-center gap-2 flex-1 min-w-0">
+        <button
+          onClick={onMenuClick}
+          aria-label={th("openMenu")}
+          className="admin-header-btn lg:hidden p-2 rounded-lg text-gray-600 hover:bg-gray-100 transition-colors"
+        >
+          <Menu className="w-5 h-5" />
+        </button>
+        {/* The sidebar already shows the library name on large screens */}
+        <span className="admin-header-title hidden sm:block lg:hidden text-base font-semibold text-gray-800 truncate">{title}</span>
+        <button
+          onClick={onSearchClick}
+          aria-label={th("quickSearch")}
+          className="admin-header-btn flex items-center gap-2.5 p-2 lg:px-3 lg:w-full lg:max-w-sm rounded-lg text-sm
+                     text-gray-500 lg:border lg:border-gray-200 lg:bg-gray-50 hover:bg-gray-100 transition-colors"
+        >
+          <Search className="w-5 h-5 lg:w-4 lg:h-4 shrink-0" />
+          <span className="hidden lg:block flex-1 text-left truncate">{th("quickSearch")}</span>
+          <kbd className="hidden lg:block text-[11px] font-medium border border-gray-200 bg-white rounded px-1.5 py-0.5">Ctrl K</kbd>
+        </button>
+      </div>
 
       {/* right controls */}
       <div className="flex items-center gap-2">
@@ -202,7 +215,7 @@ export default function Header({ title, adminName = "Admin", adminEmail = "", ro
                 ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 : <Globe   className="w-3.5 h-3.5" />
               }
-              <span>{currentLocaleEntry.nativeLabel}</span>
+              <span className="hidden sm:inline">{currentLocaleEntry.nativeLabel}</span>
               <ChevronDown className={`w-3 h-3 transition-transform ${langOpen ? "rotate-180" : ""}`} />
             </button>
 
@@ -233,6 +246,7 @@ export default function Header({ title, adminName = "Admin", adminEmail = "", ro
         <div ref={bellRef} className="relative">
           <button
             onClick={() => { setBellOpen((o) => !o); if (!bellOpen) loadNotifs(); }}
+            aria-label={th("notifications")} aria-expanded={bellOpen}
             className="admin-header-btn relative p-2 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100 transition-colors"
           >
             <Bell className="w-5 h-5" />
@@ -245,7 +259,7 @@ export default function Header({ title, adminName = "Admin", adminEmail = "", ro
           </button>
 
           {bellOpen && (
-            <div className="admin-header-panel absolute right-0 top-full mt-1.5 w-80 bg-white rounded-xl shadow-lg border border-gray-100 z-50 overflow-hidden">
+            <div className="admin-header-panel fixed inset-x-3 top-[4.25rem] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-1.5 sm:w-80 bg-white rounded-xl shadow-lg border border-gray-100 z-50 overflow-hidden">
               {/* header bar */}
               <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
                 <span className="text-sm font-semibold text-gray-800">{th("notifications")}</span>
@@ -339,16 +353,17 @@ export default function Header({ title, adminName = "Admin", adminEmail = "", ro
               {/* ── per-user theme switcher ─────────────────────────── */}
               <div className="px-4 py-3 border-b border-gray-100">
                 <p className="text-xs font-semibold text-gray-500 mb-2">{th("myTheme")}</p>
-                <div className="flex items-center gap-2.5">
-                  {THEME_SWATCHES.map((s) => (
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {THEMES.map((s) => (
                     <button
                       key={s.id}
                       onClick={() => setTheme(s.id)}
                       title={s.label}
+                      aria-label={s.label} aria-pressed={theme === s.id}
                       className={`w-7 h-7 rounded-full transition-all ${
                         theme === s.id
                           ? "ring-2 ring-offset-2 ring-indigo-400 scale-110"
-                          : "opacity-60 hover:opacity-100 hover:scale-105"
+                          : "hover:scale-105"
                       }`}
                       style={{ background: s.color }}
                     />

@@ -10,11 +10,12 @@ import { useSession } from "next-auth/react";
 import {
   Search, BookOpen, BookMarked, ChevronLeft, ChevronRight,
   ShoppingCart, CheckCircle, X, Star, PlusCircle, Send, Loader2,
-  Flame, ShoppingBag, ArrowRight,
+  Flame, ShoppingBag, ArrowRight, Share2,
 } from "lucide-react";
 import MemberHeader from "@/components/shared/MemberHeader";
 import Pagination from "@/components/shared/Pagination";
 import BookSearchChat from "@/components/BookSearchChat";
+import SimilarBooks from "@/components/SimilarBooks";
 import { StarDisplay, StarInput } from "@/components/shared/StarRating";
 import { BookCover, type BookCoverStyle, type BookCoverFrame, coverFrameStyle } from "@/components/BookCover";
 import { getOpacTheme } from "@/lib/opac-theme";
@@ -29,6 +30,8 @@ interface Book {
   id: string; title: string; subtitle?: string | null; edition?: string | null;
   isbn: string | null; availableCopies: number; totalCopies: number;
   referenceOnly?: boolean;
+  callNumber?: string | null; location?: string | null;
+  shelfLocation?: { name: string } | null;
   author: { name: string } | null;
   coAuthors?: { id: string; name: string }[];
   category: { name: string } | null;
@@ -72,6 +75,9 @@ const MAT_KEY: Record<string, string> = {
 
 export default function DiscoverClient({
   opacTheme,
+  initialQuery = "",
+  initialCategoryId = "",
+  initialBook = null,
   initialSaleEnabled,
   initialAiEnabled,
   paginationMode = "loadmore",
@@ -92,6 +98,9 @@ export default function DiscoverClient({
   coverFrame = "none" as BookCoverFrame,
 }: {
   opacTheme: string;
+  initialQuery?: string;
+  initialCategoryId?: string;
+  initialBook?: Book | null;
   initialSaleEnabled: boolean;
   initialAiEnabled: boolean;
   paginationMode?: "loadmore" | "numbers";
@@ -129,15 +138,15 @@ export default function DiscoverClient({
   const [mostBorrowed,      setMostBorrowed]       = useState<Book[]>([]);
   const [sectionsLoading,   setSectionsLoading]    = useState(true);
   const [categories,        setCategories]         = useState<Category[]>(initialCategories);
-  const [query,             setQuery]              = useState("");
-  const [categoryId,        setCategoryId]         = useState("");
+  const [query,             setQuery]              = useState(initialQuery);
+  const [categoryId,        setCategoryId]         = useState(initialCategoryId);
   const [materialType,      setMaterialType]       = useState("");
   const [audienceLevel,     setAudienceLevel]      = useState("");
   const [audienceLabels,    setAudienceLabels]     = useState<Record<string, string>>({});
   const [availableOnly,     setAvailableOnly]      = useState(false);
   const [sortBy,            setSortBy]             = useState("title");
   const [loading,           setLoading]            = useState(true);
-  const [selected,          setSelected]           = useState<Book | null>(null);
+  const [selected,          setSelected]           = useState<Book | null>(initialBook);
   const [availability,      setAvailability]       = useState<{
     totalCopies: number; availableNow: number; borrowed: number;
     inQueue: number; onHoldShelf: number; canReserve: boolean;
@@ -152,7 +161,7 @@ export default function DiscoverClient({
   const [aiEnabled,         setAiEnabled]          = useState(initialAiEnabled);
   const [theme,             setTheme]              = useState(getOpacTheme(opacTheme));
   const [saleEnabled,       setSaleEnabled]        = useState(initialSaleEnabled);
-  const [debouncedQuery,    setDebouncedQuery]     = useState("");
+  const [debouncedQuery,    setDebouncedQuery]     = useState(initialQuery);
   const [page,              setPage]               = useState(1);
   const [pages,             setPages]              = useState(1);
   const [hasMore,           setHasMore]            = useState(false);
@@ -213,7 +222,11 @@ export default function DiscoverClient({
   // Reset to page 1 when any filter/sort/mode changes
   useEffect(() => { setPage(1); setBooks([]); }, [debouncedQuery, categoryId, materialType, audienceLevel, availableOnly, sortBy, paginationMode]);
 
+  // Only the latest request may update the list — a slow earlier one must not overwrite it
+  const requestId = useRef(0);
+
   const fetchBooks = useCallback(async (pageToLoad: number, append: boolean) => {
+    const id = ++requestId.current;
     if (append) setLoadingMore(true); else setLoading(true);
     const params = new URLSearchParams();
     if (debouncedQuery) params.set("q", debouncedQuery);
@@ -224,16 +237,39 @@ export default function DiscoverClient({
     if (sortBy)         params.set("sort", sortBy);
     params.set("page",  String(pageToLoad));
     params.set("limit", String(paginationLimit));
-    const data = await fetch(`/api/books?${params}`).then((r) => r.json());
+    const data = await fetch(`/api/books?${params}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (id !== requestId.current) return;
+    if (!data) { setLoading(false); setLoadingMore(false); return; }
     const newBooks: Book[] = Array.isArray(data) ? data : (data.books ?? []);
     setBooks((prev) => append ? [...prev, ...newBooks] : newBooks);
     setPages(data.pages ?? 1);
     setHasMore(pageToLoad < (data.pages ?? 1));
     setTotal(data.total ?? 0);
-    if (append) setLoadingMore(false); else setLoading(false);
+    setLoading(false); setLoadingMore(false);
   }, [debouncedQuery, categoryId, materialType, audienceLevel, availableOnly, sortBy, paginationLimit]);
 
   useEffect(() => { fetchBooks(1, false); }, [fetchBooks]);
+
+  // Keep the address bar in step, so refresh and copy-paste return to the same place
+  const selectedId = selected?.id;
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const put = (key: string, value?: string) => value ? url.searchParams.set(key, value) : url.searchParams.delete(key);
+    put("q", debouncedQuery.trim());
+    put("category", categoryId);
+    put("book", selectedId);
+    if (url.href !== window.location.href) window.history.replaceState(null, "", url);
+  }, [debouncedQuery, categoryId, selectedId]);
+
+  // Escape closes the book details
+  useEffect(() => {
+    if (!selectedId) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setSelected(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedId]);
 
   useEffect(() => {
     if (!selected) { setAvailability(null); return; }
@@ -298,6 +334,17 @@ export default function DiscoverClient({
   }
 
   function showToast(msg: string) { setToast(msg); setTimeout(() => setToast(null), 3000); }
+
+  async function shareBook(book: Book) {
+    const url = `${window.location.origin}/${locale}/discover?book=${book.id}`;
+    // Phones get the native share sheet; elsewhere copy the link
+    if (navigator.share && window.matchMedia("(pointer: coarse)").matches) {
+      try { await navigator.share({ title: book.title, url }); } catch { /* dismissed */ }
+      return;
+    }
+    try { await navigator.clipboard.writeText(url); showToast(t("linkCopied")); }
+    catch { showToast(t("linkCopyFailed")); }
+  }
 
   function openReqModal() {
     if (status === "loading") return;
@@ -794,6 +841,7 @@ export default function DiscoverClient({
               <option value="barcode">{t("sortNumber")}</option>
               <option value="title">{t("sortTitleAZ")}</option>
               <option value="title_z">{t("sortTitleZA")}</option>
+              <option value="popular">{t("sortPopular")}</option>
               <option value="newest">{t("sortNewest")}</option>
               <option value="year">{t("sortYearDesc")}</option>
               <option value="avail">{t("sortAvailableFirst")}</option>
@@ -966,7 +1014,7 @@ export default function DiscoverClient({
         {/* ── Book Detail Modal ── */}
         {selected && (
           <div className="animate-modal-backdrop fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50" onClick={() => setSelected(null)}>
-            <div className="animate-modal-in bg-white rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            <div role="dialog" aria-modal="true" aria-label={selected.title} className="animate-modal-in bg-white rounded-2xl max-w-xl w-full max-h-[90dvh] overflow-y-auto shadow-2xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex gap-4 p-5">
                 <div className="flex-shrink-0 w-28 aspect-[2/3] rounded-xl overflow-hidden shadow-md bg-gray-100">
                   <BookCover coverImage={selected.coverImage} title={selected.title} author={selected.author?.name} style={coverStyle} />
@@ -994,18 +1042,34 @@ export default function DiscoverClient({
                         )}
                       </div>
                     </div>
-                    <button
-                      onClick={() => setSelected(null)}
-                      className="flex-shrink-0 w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-500 hover:text-gray-800 transition-all duration-150 active:scale-90"
-                    >
-                      <X className="w-4.5 h-4.5" strokeWidth={2.5} />
-                    </button>
+                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                      <button
+                        onClick={() => shareBook(selected)} aria-label={t("share")} title={t("share")}
+                        className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-500 hover:text-gray-800 transition-colors"
+                      >
+                        <Share2 className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => setSelected(null)} aria-label={t("close")}
+                        className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-500 hover:text-gray-800 transition-colors"
+                      >
+                        <X className="w-4.5 h-4.5" strokeWidth={2.5} />
+                      </button>
+                    </div>
                   </div>
                   <div className="space-y-1 text-xs">
                     {allAuthors(selected) && <div className="flex gap-2"><span className="text-gray-400 w-16 shrink-0">{t("author")}</span><span className="text-gray-700">{allAuthors(selected)}</span></div>}
                     {selected.isbn && <div className="flex gap-2"><span className="text-gray-400 w-16 shrink-0">{t("isbn")}</span><span className="text-gray-700 font-mono">{selected.isbn}</span></div>}
                     {selected.category && <div className="flex gap-2"><span className="text-gray-400 w-16 shrink-0">{t("category")}</span><span className="text-gray-700">{selected.category.name}</span></div>}
                     {selected.publishYear && <div className="flex gap-2"><span className="text-gray-400 w-16 shrink-0">{t("year")}</span><span className="text-gray-700">{selected.publishYear}</span></div>}
+                    {(selected.shelfLocation?.name || selected.location || selected.callNumber) && (
+                      <div className="flex gap-2">
+                        <span className="text-gray-400 w-16 shrink-0">{t("shelf")}</span>
+                        <span className="text-gray-700 font-medium">
+                          {[selected.shelfLocation?.name || selected.location, selected.callNumber].filter(Boolean).join(" · ")}
+                        </span>
+                      </div>
+                    )}
                     <div className="flex gap-2">
                       <span className="text-gray-400 w-16 shrink-0">{t("copies")}</span>
                       <span className={`font-semibold ${selected.availableCopies > 0 ? "text-green-600" : "text-red-500"}`}>
@@ -1113,6 +1177,8 @@ export default function DiscoverClient({
                 )}
               </div>
               )}
+
+              <SimilarBooks<Book> key={selected.id} bookId={selected.id} coverStyle={coverStyle} onSelect={setSelected} />
             </div>
           </div>
         )}

@@ -6,11 +6,12 @@ import Link from "next/link";
 import {
   BookOpen, ShoppingCart, BookMarked,
   Clock, CheckCircle, AlertTriangle, RotateCcw,
-  Calendar, AlertCircle, PackageX,
+  Calendar, AlertCircle, PackageX, CalendarPlus, RefreshCw, Loader2,
 } from "lucide-react";
 import MemberHeader from "@/components/shared/MemberHeader";
 import RestrictionBanner from "@/components/shared/RestrictionBanner";
 import { useLibraryName } from "@/context/library-name";
+import { downloadIcs } from "@/lib/ics";
 
 interface Loan {
   id: string;
@@ -19,6 +20,7 @@ interface Loan {
   returnDate: string | null;
   status: "ACTIVE" | "OVERDUE" | "RETURNED" | "LOST";
   renewalCount: number;
+  renewal?: { ok: true; left: number } | { ok: false; code: string } | null;
   book: {
     id: string;
     title: string;
@@ -44,6 +46,37 @@ export default function LoansPage() {
   const [loans,   setLoans]   = useState<Loan[]>([]);
   const [loading, setLoading] = useState(true);
   const [error,   setError]   = useState<string | null>(null);
+
+  const [renewingId, setRenewingId] = useState<string | null>(null);
+  const [notice,     setNotice]     = useState<{ loanId: string; ok: boolean; text: string } | null>(null);
+
+  const blockText = (code?: string) => {
+    const key = `block${code}` as Parameters<typeof t>[0];
+    return code && t.has(key) ? t(key) : t("renewFailed");
+  };
+
+  async function renew(loan: Loan) {
+    setRenewingId(loan.id);
+    setNotice(null);
+    try {
+      const res  = await fetch(`/api/loans/${loan.id}/renew`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { setNotice({ loanId: loan.id, ok: false, text: blockText(data.code) }); return; }
+      setNotice({ loanId: loan.id, ok: true, text: t("renewedUntil", { date: new Date(data.dueDate).toLocaleDateString() }) });
+      setLoans((prev) => prev.map((l) => {
+        if (l.id !== loan.id) return l;
+        const left = l.renewal?.ok ? l.renewal.left - 1 : 0;
+        return {
+          ...l, dueDate: data.dueDate, renewalCount: data.renewalCount,
+          renewal: left > 0 ? { ok: true, left } : { ok: false, code: "MAX_RENEWALS" },
+        };
+      }));
+    } catch {
+      setNotice({ loanId: loan.id, ok: false, text: t("serverError") });
+    } finally {
+      setRenewingId(null);
+    }
+  }
 
   useEffect(() => {
     fetch("/api/loans")
@@ -213,11 +246,40 @@ export default function LoansPage() {
                 <h2 className="font-semibold text-gray-900 mb-3 flex items-center gap-2">
                   <Clock className="w-4 h-4 text-blue-500" />
                   {t("currentlyBorrowed")}
-                  <span className="ml-auto text-sm font-normal text-gray-400">{active.length} {t("books")}</span>
+                  <span className="ml-auto text-sm font-normal text-gray-500">{active.length} {t("books")}</span>
                 </h2>
+                <button
+                  onClick={() => downloadIcs("library-due-dates.ics", active.map((l) => ({
+                    uid: l.id, title: t("calendarEvent", { title: l.book.title }), date: new Date(l.dueDate),
+                  })))}
+                  className="mb-3 inline-flex items-center gap-1.5 text-sm font-medium text-blue-600 hover:underline"
+                >
+                  <CalendarPlus className="w-4 h-4" /> {t("addToCalendar")}
+                </button>
                 <div className="space-y-3">
                   {active.map((loan) => (
-                    <LoanCard key={loan.id} loan={loan} t={t} statusStyle={statusStyle} />
+                    <LoanCard key={loan.id} loan={loan} t={t} statusStyle={statusStyle}>
+                      <div className="mt-2 flex items-center gap-3 flex-wrap text-xs">
+                        {loan.renewal?.ok ? (
+                          <>
+                            <button
+                              onClick={() => renew(loan)} disabled={renewingId !== null}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-900 text-white font-medium hover:bg-blue-800 transition-colors disabled:opacity-60"
+                            >
+                              {renewingId === loan.id
+                                ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> {t("renewing")}</>
+                                : <><RefreshCw className="w-3.5 h-3.5" /> {t("renew")}</>}
+                            </button>
+                            <span className="text-gray-500">{t("renewalsLeft", { count: loan.renewal.left })}</span>
+                          </>
+                        ) : loan.renewal ? (
+                          <span className="text-gray-500">{blockText(loan.renewal.code)}</span>
+                        ) : null}
+                      </div>
+                      {notice?.loanId === loan.id && (
+                        <p role="status" className={`mt-2 text-xs font-medium ${notice.ok ? "text-green-700" : "text-red-600"}`}>{notice.text}</p>
+                      )}
+                    </LoanCard>
                   ))}
                 </div>
               </div>
@@ -281,8 +343,9 @@ function DueBadge({ loan, t }: { loan: Loan; t: TFn }) {
 }
 
 function LoanCard({
-  loan, dimmed = false, t, statusStyle,
+  loan, dimmed = false, t, statusStyle, children,
 }: {
+  children?: React.ReactNode;
   loan: Loan;
   dimmed?: boolean;
   t: TFn;
@@ -349,6 +412,7 @@ function LoanCard({
               : t("fine", { amount: fine.amount.toFixed(2), status: fine.status })}
           </div>
         ))}
+        {children}
       </div>
     </div>
   );

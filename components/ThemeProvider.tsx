@@ -2,11 +2,12 @@
 
 import { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { useSession } from "next-auth/react";
+import { THEME_IDS, type ThemeName } from "@/lib/themes";
 
-export type ThemeName     = "ocean" | "midnight" | "emerald" | "academic" | "parchment" | "slate" | "terminal";
+export type { ThemeName };
 export type AuthStyleName = "split" | "glass" | "minimal";
 
-const VALID_THEMES:      ThemeName[]     = ["ocean", "midnight", "emerald", "academic", "parchment", "slate", "terminal"];
+const VALID_THEMES:      ThemeName[]     = THEME_IDS;
 const VALID_AUTH_STYLES: AuthStyleName[] = ["split", "glass", "minimal"];
 
 interface ThemeCtx {

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { BookOpen } from "lucide-react";
 
 export type BookCoverStyle = "spine" | "vignette" | "tilt" | "hardcover";
@@ -53,7 +54,7 @@ function gradForTitle(title: string): [string, string] {
  * Works inside overflow:hidden parent containers.
  */
 export function BookCover({
-  coverImage,
+  coverImage: coverSrc,
   title,
   author,
   style = "spine",
@@ -69,6 +70,10 @@ export function BookCover({
   gradTo?: string;
   className?: string;
 }) {
+  // A cover whose file is missing falls back to the generated cover.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const coverImage = coverSrc && coverSrc !== failedSrc ? coverSrc : null;
+
   const [gFromAuto, gToAuto] = gradForTitle(title);
   const gFrom = gFromProp ?? gFromAuto;
   const gTo   = gToProp   ?? gToAuto;
@@ -114,7 +119,13 @@ export function BookCover({
   /* ── Image ───────────────────────────────────────────────────────────── */
   const Img = () => (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={coverImage!} alt={title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+    <img
+      src={coverImage!}
+      alt={title}
+      onError={() => setFailedSrc(coverImage)}
+      // The image may already have failed before React attached onError
+      ref={(el) => { if (el?.complete && el.naturalWidth === 0) setFailedSrc(coverImage); }}
+      style={{ width: "100%", height: "100%", objectFit: "cover" }} />
   );
 
   /* ════════════════════════════════════════════════════════════════════════

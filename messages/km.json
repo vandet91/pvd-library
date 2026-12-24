@@ -74,7 +74,11 @@
     "dedupBooks": "ដកសៀវភៅស្ទួន",
     "dedupAuthors": "ដកអ្នកនិពន្ធស្ទួន",
     "dedupMembers": "ដកសមាជិកស្ទួន",
-    "regenMemberIds": "បង្កើតលេខសមាជិកឡើងវិញ"
+    "regenMemberIds": "បង្កើតលេខសមាជិកឡើងវិញ",
+    "groupDaily": "ការងារប្រចាំថ្ងៃ",
+    "groupCatalog": "កាតាឡុក",
+    "groupStock": "ស្តុក និងការលក់",
+    "groupManage": "ការគ្រប់គ្រង"
   },
   "processingQueue": {
     "pageTitle": "ជួរដំណើរការ",
@@ -897,7 +901,14 @@
     "sortNewest": "ថ្មីបំផុត",
     "sortYearDesc": "ឆ្នាំ ↓",
     "sortAvailableFirst": "មានជាមុន",
-    "audienceAll": "អ្នកអាន — ទាំងអស់"
+    "audienceAll": "អ្នកអាន — ទាំងអស់",
+    "sortPopular": "ខ្ចីច្រើនបំផុត",
+    "share": "ចែករំលែក",
+    "linkCopied": "បានចម្លងតំណ",
+    "linkCopyFailed": "មិនអាចចម្លងតំណបានទេ",
+    "shelf": "ធ្នើ",
+    "similarBooks": "អ្នកប្រហែលជាចូលចិត្ត",
+    "close": "បិទ"
   },
   "shop": {
     "discover": "ស្វែងរក",
@@ -964,7 +975,21 @@
     "fine": "ពិន័យ: ${amount} — {status}",
     "statusActive": "សកម្ម",
     "statusOverdue": "ហួសកំណត់",
-    "statusReturned": "បានប្រគល់"
+    "statusReturned": "បានប្រគល់",
+    "renew": "បន្ត",
+    "renewing": "កំពុងបន្ត…",
+    "renewalsLeft": "អាចបន្តបាន {count} ដងទៀត",
+    "renewedUntil": "បានបន្ត។ ផុតកំណត់ថ្មី {date}",
+    "renewFailed": "មិនអាចបន្តការខ្ចីនេះបានទេ",
+    "addToCalendar": "បន្ថែមថ្ងៃផុតកំណត់ទៅប្រតិទិន",
+    "calendarEvent": "ប្រគល់សៀវភៅ៖ {title}",
+    "blockMAX_RENEWALS": "អស់ចំនួនដងនៃការបន្ត",
+    "blockWAITING_LIST": "មានសមាជិកផ្សេងកំពុងរង់ចាំសៀវភៅនេះ",
+    "blockRESTRICTED": "គណនីរបស់អ្នកត្រូវបានដាក់កម្រិត។ សូមទាក់ទងបណ្ណារក្ស",
+    "blockOVERDUE": "សៀវភៅហួសកំណត់មិនអាចបន្តបានទេ",
+    "blockIN_LIBRARY": "សម្រាប់អានក្នុងបណ្ណាល័យតែប៉ុណ្ណោះ",
+    "blockDISABLED": "សូមបន្តនៅបញ្ជរបណ្ណាល័យ",
+    "blockNOT_ACTIVE": "ការខ្ចីនេះបានបិទហើយ"
   },
   "baskets": {
     "title": "កន្ត្រកសៀវភៅ",
@@ -1092,7 +1117,9 @@
     "signOut": "ចេញ",
     "usersPermissions": "អ្នកប្រើ & សិទ្ធិ",
     "settings": "ការកំណត់",
-    "myTheme": "ស្បែករបស់ខ្ញុំ"
+    "myTheme": "ស្បែករបស់ខ្ញុំ",
+    "openMenu": "បើកម៉ឺនុយ",
+    "quickSearch": "ស្វែងរកសៀវភៅ សមាជិក ទំព័រ…"
   },
   "settings": {
     "title": "ការកំណត់",
@@ -1334,7 +1361,15 @@
     "webhookRegistering": "កំពុងចុះឈ្មោះ…",
     "webhookRegister": "ចុះឈ្មោះ Webhook",
     "webhookRegistered": "✓ Webhook ចុះឈ្មោះរួច",
-    "loanPolicyNote": "ទាំងនេះជាការកំណត់លំនាំដើម។ ពេលខ្ចីសៀវភៅ ប្រព័ន្ធពិនិត្យ Circulation Rules ជាមុន។"
+    "loanPolicyNote": "ទាំងនេះជាការកំណត់លំនាំដើម។ ពេលខ្ចីសៀវភៅ ប្រព័ន្ធពិនិត្យ Circulation Rules ជាមុន។",
+    "themeRosewoodName": "កុលាបចាស់",
+    "themeRosewoodDesc": "ពណ៌កុលាបចាស់ — កក់ក្តៅ",
+    "themeGraphiteName": "ក្រាហ្វីត",
+    "themeGraphiteDesc": "ងងឹតអព្យាក្រឹត — ស្រួលភ្នែក",
+    "selfRenewLabel": "ការបន្តតាមអនឡាញ",
+    "selfRenewHint": "សមាជិកអាចបន្តការខ្ចីដោយខ្លួនឯងពីទំព័រការខ្ចីរបស់ខ្ញុំ។ ដែនកំណត់នៃការបន្តនៅតែអនុវត្ត ហើយសៀវភៅដែលមានអ្នករង់ចាំមិនអាចបន្តបានទេ។",
+    "selfRenewOn": "សមាជិកអាចបន្តតាមអនឡាញ",
+    "selfRenewOff": "បន្តនៅបញ្ជរតែប៉ុណ្ណោះ"
   },
   "acquisitions": {
     "title": "ការទិញទំនិញ",
@@ -2304,5 +2339,45 @@
     "monthOct": "តុលា",
     "monthNov": "វិច្ឆិកា",
     "monthDec": "ធ្នូ"
+  },
+  "palette": {
+    "title": "ស្វែងរករហ័ស",
+    "placeholder": "ស្វែងរកសៀវភៅ សមាជិក ឬទំព័រ…",
+    "pages": "ទំព័រ",
+    "actions": "សកម្មភាព",
+    "books": "សៀវភៅ",
+    "members": "សមាជិក",
+    "addBook": "បន្ថែមសៀវភៅ",
+    "addMember": "បន្ថែមសមាជិក",
+    "overdue": "ហួសកំណត់",
+    "copies": "នៅសល់ {available}/{total}",
+    "failed": "ស្វែងរកបរាជ័យ។ សូមពិនិត្យការតភ្ជាប់ រួចព្យាយាមម្តងទៀត។",
+    "empty": "រកមិនឃើញ “{query}”"
+  },
+  "account": {
+    "title": "គណនីរបស់ខ្ញុំ",
+    "libraryCard": "កាតបណ្ណាល័យ",
+    "cardHint": "បង្ហាញបាកូដនេះនៅបញ្ជរ ដើម្បីខ្ចីសៀវភៅ។",
+    "memberSince": "សមាជិកតាំងពី {date}",
+    "validUntil": "មានសុពលភាពដល់ {date}",
+    "expired": "ផុតសុពលភាព {date}",
+    "noExpiry": "គ្មានថ្ងៃផុតកំណត់",
+    "typeSTUDENT": "សិស្ស",
+    "typeTEACHER": "គ្រូ",
+    "typeSTAFF": "បុគ្គលិក",
+    "typePUBLIC": "សាធារណៈ",
+    "borrowed": "កំពុងខ្ចី",
+    "overdue": "ហួសកំណត់",
+    "readThisYear": "អានឆ្នាំនេះ",
+    "readTotal": "អានសរុប",
+    "unpaidFines": "ពិន័យមិនទាន់បង់៖ {amount}",
+    "viewFines": "មើលពិន័យ",
+    "nextDue": "ត្រូវប្រគល់បន្ទាប់៖ {title}, {date}",
+    "myLoans": "ការខ្ចីរបស់ខ្ញុំ",
+    "discover": "រកមើលសៀវភៅ",
+    "bookRequests": "សំណើសៀវភៅ",
+    "telegram": "ការជូនដំណឹងតាម Telegram",
+    "loadFailed": "មិនអាចផ្ទុកកាតបណ្ណាល័យបានទេ។ សូមផ្ទុកទំព័រឡើងវិញ។",
+    "noMember": "គ្មានសមាជិកភាពភ្ជាប់ជាមួយគណនីនេះទេ។ សូមទាក់ទងបណ្ណារក្ស។"
   }
 }

@@ -74,7 +74,11 @@
     "dedupBooks": "Dédoublonner les livres",
     "dedupAuthors": "Dédoublonner les auteurs",
     "dedupMembers": "Dédoublonner les membres",
-    "regenMemberIds": "Régénérer les IDs membres"
+    "regenMemberIds": "Régénérer les IDs membres",
+    "groupDaily": "Travail quotidien",
+    "groupCatalog": "Catalogue",
+    "groupStock": "Stock et ventes",
+    "groupManage": "Gestion"
   },
   "processingQueue": {
     "pageTitle": "File de traitement",
@@ -897,7 +901,14 @@
     "sortNewest": "Plus récents",
     "sortYearDesc": "Année ↓",
     "sortAvailableFirst": "Disponibles en premier",
-    "audienceAll": "Public — Tous"
+    "audienceAll": "Public — Tous",
+    "sortPopular": "Les plus empruntés",
+    "share": "Partager",
+    "linkCopied": "Lien copié",
+    "linkCopyFailed": "Impossible de copier le lien",
+    "shelf": "Rayon",
+    "similarBooks": "Vous aimerez peut-être",
+    "close": "Fermer"
   },
   "shop": {
     "discover": "Découvrir",
@@ -964,7 +975,21 @@
     "fine": "Amende : ${amount} — {status}",
     "statusActive": "Actif",
     "statusOverdue": "En retard",
-    "statusReturned": "Retourné"
+    "statusReturned": "Retourné",
+    "renew": "Renouveler",
+    "renewing": "Renouvellement…",
+    "renewalsLeft": "{count, plural, one {# renouvellement restant} other {# renouvellements restants}}",
+    "renewedUntil": "Renouvelé. À rendre le {date}",
+    "renewFailed": "Impossible de renouveler ce prêt",
+    "addToCalendar": "Ajouter les échéances au calendrier",
+    "calendarEvent": "À rendre à la bibliothèque : {title}",
+    "blockMAX_RENEWALS": "Plus de renouvellement possible",
+    "blockWAITING_LIST": "Un autre membre attend ce livre",
+    "blockRESTRICTED": "Votre compte est restreint. Contactez le bibliothécaire",
+    "blockOVERDUE": "Un livre en retard ne peut pas être renouvelé",
+    "blockIN_LIBRARY": "Consultation sur place uniquement",
+    "blockDISABLED": "Renouvellement au comptoir",
+    "blockNOT_ACTIVE": "Ce prêt est clos"
   },
   "baskets": {
     "title": "Paniers de livres",
@@ -1092,7 +1117,9 @@
     "signOut": "Déconnexion",
     "usersPermissions": "Utilisateurs et autorisations",
     "settings": "Paramètres",
-    "myTheme": "Mon thème"
+    "myTheme": "Mon thème",
+    "openMenu": "Ouvrir le menu",
+    "quickSearch": "Rechercher livres, membres, pages…"
   },
   "settings": {
     "title": "Paramètres",
@@ -1334,7 +1361,15 @@
     "webhookRegistering": "Enregistrement…",
     "webhookRegister": "Enregistrer le Webhook",
     "webhookRegistered": "✓ Webhook enregistré",
-    "loanPolicyNote": "Ce sont les valeurs par défaut globales. Lors d'un emprunt, le système vérifie d'abord les Règles de Circulation."
+    "loanPolicyNote": "Ce sont les valeurs par défaut globales. Lors d'un emprunt, le système vérifie d'abord les Règles de Circulation.",
+    "themeRosewoodName": "Bois de rose",
+    "themeRosewoodDesc": "Rose profond — chaleureux",
+    "themeGraphiteName": "Graphite",
+    "themeGraphiteDesc": "Sombre neutre — repose les yeux",
+    "selfRenewLabel": "Renouvellement en ligne",
+    "selfRenewHint": "Les membres peuvent renouveler leurs prêts depuis la page Mes prêts. Les limites s'appliquent toujours, et un livre attendu par un autre membre ne peut pas être renouvelé.",
+    "selfRenewOn": "Les membres peuvent renouveler en ligne",
+    "selfRenewOff": "Renouvellement au comptoir uniquement"
   },
   "acquisitions": {
     "title": "Acquisitions",
@@ -2304,5 +2339,45 @@
     "monthOct": "Octobre",
     "monthNov": "Novembre",
     "monthDec": "Décembre"
+  },
+  "palette": {
+    "title": "Recherche rapide",
+    "placeholder": "Rechercher un livre, un membre ou une page…",
+    "pages": "Pages",
+    "actions": "Actions",
+    "books": "Livres",
+    "members": "Membres",
+    "addBook": "Ajouter un livre",
+    "addMember": "Ajouter un membre",
+    "overdue": "En retard",
+    "copies": "{available}/{total} disponibles",
+    "failed": "La recherche a échoué. Vérifiez votre connexion et réessayez.",
+    "empty": "Aucun résultat pour « {query} »"
+  },
+  "account": {
+    "title": "Mon compte",
+    "libraryCard": "Carte de bibliothèque",
+    "cardHint": "Présentez ce code-barres au comptoir pour emprunter.",
+    "memberSince": "Membre depuis le {date}",
+    "validUntil": "Valable jusqu'au {date}",
+    "expired": "Expirée le {date}",
+    "noExpiry": "Sans date d'expiration",
+    "typeSTUDENT": "Étudiant",
+    "typeTEACHER": "Enseignant",
+    "typeSTAFF": "Personnel",
+    "typePUBLIC": "Public",
+    "borrowed": "En prêt",
+    "overdue": "En retard",
+    "readThisYear": "Lus cette année",
+    "readTotal": "Lus au total",
+    "unpaidFines": "Amendes impayées : {amount}",
+    "viewFines": "Voir les amendes",
+    "nextDue": "Prochain retour : {title}, {date}",
+    "myLoans": "Mes prêts",
+    "discover": "Découvrir des livres",
+    "bookRequests": "Demandes de livres",
+    "telegram": "Notifications Telegram",
+    "loadFailed": "Impossible de charger votre carte. Actualisez la page.",
+    "noMember": "Aucune adhésion n'est liée à ce compte. Contactez le bibliothécaire."
   }
 }

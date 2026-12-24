@@ -36,9 +36,22 @@ const bookUpdateSchema = z.object({
 
 export async function GET(_: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  // Public endpoint (the catalogue links to it) — borrowers are staff-only.
+  const session = await auth();
+  const isStaff = can(session?.user?.role, "STAFF");
   const book = await prisma.book.findUnique({
     where: { id },
-    include: { category: true, author: true, coAuthors: true, publisher: true, loans: { include: { member: true }, orderBy: { createdAt: "desc" }, take: 10 } },
+    include: {
+      category: true, author: true, coAuthors: true, publisher: true,
+      shelfLocation: { select: { name: true, description: true } },
+      ...(isStaff && {
+        loans: {
+          include: { member: { select: { id: true, memberId: true, name: true } } },
+          orderBy: { createdAt: "desc" as const },
+          take: 10,
+        },
+      }),
+    },
   });
   if (!book) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return NextResponse.json(book);

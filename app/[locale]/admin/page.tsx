@@ -359,7 +359,7 @@ export default async function DashboardPage({ params }: { params: Promise<{ loca
     <div className="space-y-5">
 
       {/* ── Welcome greeting ── */}
-      <div className="flex items-end justify-between">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-gray-900">
             {t("welcomeBack", { name: userName })}
@@ -395,13 +395,13 @@ export default async function DashboardPage({ params }: { params: Promise<{ loca
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {statCards.map(({ label, value, icon: Icon, color, href, delta, deltaSuffix }) => (
           <Link key={label} href={href}
-            className="bg-white rounded-xl p-5 shadow-sm border border-gray-100 hover:shadow-md transition-shadow flex items-center gap-4 group">
+            className="bg-white rounded-xl p-4 shadow-sm border border-gray-100 hover:shadow-md transition-shadow flex items-center gap-3 group">
             <div className={`w-11 h-11 ${color} rounded-xl flex items-center justify-center flex-shrink-0`}>
               <Icon className="w-5 h-5 text-white" />
             </div>
             <div className="min-w-0">
-              <p className="text-2xl font-bold text-gray-900">{value}</p>
-              <p className="text-xs text-gray-500 truncate">{label}</p>
+              <p className="text-2xl font-bold text-gray-900">{typeof value === "number" ? value.toLocaleString() : value}</p>
+              <p className="text-xs text-gray-500 leading-tight">{label}</p>
               {delta !== null && (
                 <div className="mt-0.5">
                   <TrendBadge delta={delta} suffix={deltaSuffix} />
@@ -421,8 +421,8 @@ export default async function DashboardPage({ params }: { params: Promise<{ loca
               <Icon className="w-4 h-4 text-white" />
             </div>
             <div className="min-w-0">
-              <p className="text-lg font-bold text-gray-900">{value}</p>
-              <p className="text-xs text-gray-500 truncate">{label}</p>
+              <p className="text-lg font-bold text-gray-900">{typeof value === "number" ? value.toLocaleString() : value}</p>
+              <p className="text-xs text-gray-500 leading-tight">{label}</p>
             </div>
           </Link>
         ))}

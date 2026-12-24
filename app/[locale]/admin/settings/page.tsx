@@ -62,6 +62,7 @@ interface SettingsData {
   AI_SEARCH_MEMBER:                 string;
   MEMBER_SELF_REGISTER:              string;
   MEMBER_SELF_REGISTER_AUTO_APPROVE: string;
+  MEMBER_SELF_RENEW:                 string;
   OPAC_THEME:                        string;
   OPAC_FULL_WIDTH:                   string;
   OPAC_PAGE_BG:                      string;
@@ -134,6 +135,7 @@ const DEFAULT: SettingsData = {
   AI_SEARCH_MEMBER:                 "true",
   MEMBER_SELF_REGISTER:              "false",
   MEMBER_SELF_REGISTER_AUTO_APPROVE: "false",
+  MEMBER_SELF_RENEW:                 "false",
   OPAC_THEME:                        "royal",
   OPAC_FULL_WIDTH:                   "false",
   OPAC_PAGE_BG:                      "light",
@@ -254,6 +256,26 @@ const THEMES = [
     header:  "#0d110d",
     border:  "#1a2e1a",
     accent:  "#22c55e",
+  },
+  {
+    id:      "rosewood",
+    nameKey: "themeRosewoodName",
+    descKey: "themeRosewoodDesc",
+    sidebar: "#4c0f22",
+    pageBg:  "#fbf8f9",
+    header:  "#ffffff",
+    border:  "#efe2e6",
+    accent:  "#be123c",
+  },
+  {
+    id:      "graphite",
+    nameKey: "themeGraphiteName",
+    descKey: "themeGraphiteDesc",
+    sidebar: "#111113",
+    pageBg:  "#18181b",
+    header:  "#1f1f23",
+    border:  "#34343a",
+    accent:  "#2563eb",
   },
 ];
 
@@ -1267,6 +1289,22 @@ export default function SettingsPage() {
               <option value="true">{t("selfRegAutoApprove")}</option>
             </select>
           </Field>
+
+          <Field
+            label={t("selfRenewLabel")}
+            hint={t("selfRenewHint")}
+            icon={<RefreshCw className="w-4 h-4 text-gray-400" />}
+          >
+            <select
+              value={data.MEMBER_SELF_RENEW}
+              onChange={(e) => set("MEMBER_SELF_RENEW", e.target.value)}
+              disabled={busy}
+              className={inputCls}
+            >
+              <option value="true">{t("selfRenewOn")}</option>
+              <option value="false">{t("selfRenewOff")}</option>
+            </select>
+          </Field>
         </div>
 
         {data.MEMBER_SELF_REGISTER === "true" && data.MEMBER_SELF_REGISTER_AUTO_APPROVE === "false" && (
@@ -1837,54 +1875,23 @@ export default function SettingsPage() {
         </Field>
 
         {data.TELEMETRY_ENABLED === "true" && (
-          <>
-            <Field
-              label="Telemetry endpoint"
-              hint="URL that receives the heartbeat and replies with update-availability info (e.g. a route on your own site). Nothing is sent while this is empty."
-              icon={<Activity className="w-4 h-4 text-gray-400" />}
-            >
-              <input
-                value={data.TELEMETRY_ENDPOINT}
-                onChange={(e) => set("TELEMETRY_ENDPOINT", e.target.value)}
-                disabled={busy}
-                placeholder="https://me.mrsloth.org/api/telemetry"
-                className={inputCls}
-              />
-            </Field>
-
-            <Field
-              label="Telemetry key"
-              hint={`Shared secret sent as the x-telemetry-key header — must match what your endpoint expects. ${data.TELEMETRY_KEY_SET === "true" ? "A key is already saved; leave this blank to keep it." : "Not set yet."}`}
-              icon={<Activity className="w-4 h-4 text-gray-400" />}
-            >
-              <input
-                type="password"
-                value={data.TELEMETRY_KEY}
-                onChange={(e) => set("TELEMETRY_KEY", e.target.value)}
-                disabled={busy}
-                placeholder={data.TELEMETRY_KEY_SET === "true" ? "•••••••• (unchanged)" : "shared secret"}
-                className={inputCls}
-              />
-            </Field>
-
-            <Field label="Check in now" hint="Send a heartbeat immediately, without waiting for the next scheduled check-in." icon={<Activity className="w-4 h-4 text-gray-400" />}>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={testTelemetry}
-                  disabled={busy || telemetryTesting}
-                  className="px-3 py-2 bg-gray-100 border border-gray-200 text-gray-700 rounded-lg text-xs font-semibold hover:bg-gray-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
-                >
-                  {telemetryTesting ? "Checking in…" : "Check in now"}
-                </button>
-                {telemetryResult && (
-                  <span className={`text-xs font-medium ${telemetryResult.ok ? "text-green-600" : "text-red-600"}`}>
-                    {telemetryResult.message}
-                  </span>
-                )}
-              </div>
-            </Field>
-          </>
+          <Field label="Check in now" hint="Endpoint and key are configured automatically — nothing to fill in here. Use this to send a heartbeat immediately, without waiting for the next scheduled check-in." icon={<Activity className="w-4 h-4 text-gray-400" />}>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={testTelemetry}
+                disabled={busy || telemetryTesting}
+                className="px-3 py-2 bg-gray-100 border border-gray-200 text-gray-700 rounded-lg text-xs font-semibold hover:bg-gray-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+              >
+                {telemetryTesting ? "Checking in…" : "Check in now"}
+              </button>
+              {telemetryResult && (
+                <span className={`text-xs font-medium ${telemetryResult.ok ? "text-green-600" : "text-red-600"}`}>
+                  {telemetryResult.message}
+                </span>
+              )}
+            </div>
+          </Field>
         )}
       </Section>
 

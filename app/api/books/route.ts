@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
-import { BookCondition } from "@prisma/client";
+import { BookCondition, Prisma } from "@prisma/client";
 import { z } from "zod";
 import { generateBarcode } from "@/lib/barcode";
 import { can } from "@/lib/rbac";
@@ -36,6 +36,34 @@ const bookSchema = z.object({
   publisherId: z.string().optional(),
 });
 
+/** Split a query into words (max 8) — every word has to match somewhere. */
+function searchTerms(query: string): string[] {
+  // A typed ISBN like "978 0 13 235088 4" is one term, not five
+  if (/^[\d\s-]{9,}[\dXx]$/.test(query)) return [query];
+  return query.split(/\s+/).filter(Boolean).slice(0, 8);
+}
+
+/** Match one word against any field a reader might search by, in either language. */
+function matchesTerm(term: string): Prisma.BookWhereInput {
+  const contains = { contains: term, mode: "insensitive" as const };
+  const digits   = term.replace(/[\s-]/g, "");
+  return {
+    OR: [
+      { title:      contains },
+      { titleKm:    contains },
+      { subtitle:   contains },
+      { isbn:       contains },
+      ...(digits !== term && digits.length >= 9 ? [{ isbn: { contains: digits, mode: "insensitive" as const } }] : []),
+      { barcode:    contains },
+      { callNumber: contains },
+      { author:     { name: contains } },
+      { coAuthors:  { some: { name: contains } } },
+      { publisher:  { name: contains } },
+      { category:   { OR: [{ name: contains }, { nameKm: contains }] } },
+    ],
+  };
+}
+
 /** Resolve a free-text location to a Location.id (case-insensitive exact match). */
 async function resolveLocationId(loc: string | undefined): Promise<string | undefined> {
   if (!loc?.trim()) return undefined;
@@ -61,15 +89,17 @@ export async function GET(request: NextRequest) {
   const availableOnly = searchParams.get("available") === "true";
   // Pagination — admin page sends page= explicitly; other callers (Discover etc.) do not.
   const paginate   = searchParams.has("page");
-  const pageParam  = parseInt(searchParams.get("page") || "1", 10) || 1;
+  const pageParam  = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
   // When paginating: default 50/page, max 100.
   // When NOT paginating (e.g. Discover): honour explicit limit= or fall back to 2000.
-  const limitParam = parseInt(searchParams.get("limit") || (paginate ? "50" : "2000"), 10);
+  const limitParam = Math.max(1, parseInt(searchParams.get("limit") ?? "", 10) || (paginate ? 50 : 2000));
   const limit      = paginate ? Math.min(limitParam, 100) : limitParam;
   const skip       = paginate ? (pageParam - 1) * limit : 0;
   const includeCopies = searchParams.get("copies") === "true";
 
-  const orderBy: Record<string, unknown> =
+  const orderBy: Prisma.BookOrderByWithRelationInput =
+    // Sorted in the database: sorting after `take` would only rank the newest few
+    sort === "popular"  ? { loans: { _count: "desc" } } :
     sort === "title"    ? { title:           "asc"  } :
     sort === "title_z"  ? { title:           "desc" } :
     sort === "oldest"   ? { createdAt:       "asc"  } :
@@ -90,26 +120,25 @@ export async function GET(request: NextRequest) {
     });
   }
 
+  const where: Prisma.BookWhereInput = {
+    ...(query && {
+      OR: [
+        { AND: searchTerms(query).map(matchesTerm) },
+        // Also match books that have a copy with this exact barcode
+        ...(scannedCopy ? [{ id: scannedCopy.bookId }] : []),
+      ],
+    }),
+    ...(categoryId    && { categoryId }),
+    ...(availableOnly && { availableCopies: { gt: 0 } }),
+    ...(condition     && condition in BookCondition && { condition: condition as BookCondition }),
+    ...(materialType  && { materialType:  materialType  as typeof MATERIAL_TYPES[number]  }),
+    ...(audienceLevel && { audienceLevel: audienceLevel as typeof AUDIENCE_LEVELS[number] }),
+    ...(branchIdFilter && { branchId: branchIdFilter }),
+    ...(language      && { language }),
+  };
+
   const books = await prisma.book.findMany({
-    where: {
-      ...(query && {
-        OR: [
-          { title:   { contains: query, mode: "insensitive" } },
-          { isbn:    { contains: query, mode: "insensitive" } },
-          { barcode: { contains: query, mode: "insensitive" } },
-          { author:  { name: { contains: query, mode: "insensitive" } } },
-          // Also match books that have a copy with this exact barcode
-          ...(scannedCopy ? [{ id: scannedCopy.bookId }] : []),
-        ],
-      }),
-      ...(categoryId    && { categoryId }),
-      ...(availableOnly && { availableCopies: { gt: 0 } }),
-      ...(condition     && condition in BookCondition && { condition: condition as BookCondition }),
-      ...(materialType  && { materialType:  materialType  as typeof MATERIAL_TYPES[number]  }),
-      ...(audienceLevel && { audienceLevel: audienceLevel as typeof AUDIENCE_LEVELS[number] }),
-      ...(branchIdFilter && { branchId: branchIdFilter }),
-      ...(language      && { language }),
-    },
+    where,
     include: {
       category: true, author: true, coAuthors: true, publisher: true, shelfLocation: true,
       _count: { select: { loans: true, ebooks: true } },
@@ -127,26 +156,7 @@ export async function GET(request: NextRequest) {
   });
 
   // Total count for pagination (only when paginating)
-  const total = paginate ? await prisma.book.count({
-    where: {
-      ...(query && {
-        OR: [
-          { title:   { contains: query, mode: "insensitive" } },
-          { isbn:    { contains: query, mode: "insensitive" } },
-          { barcode: { contains: query, mode: "insensitive" } },
-          { author:  { name: { contains: query, mode: "insensitive" } } },
-          ...(scannedCopy ? [{ id: scannedCopy.bookId }] : []),
-        ],
-      }),
-      ...(categoryId    && { categoryId }),
-      ...(availableOnly && { availableCopies: { gt: 0 } }),
-      ...(condition     && condition in BookCondition && { condition: condition as BookCondition }),
-      ...(materialType  && { materialType:  materialType  as typeof MATERIAL_TYPES[number]  }),
-      ...(audienceLevel && { audienceLevel: audienceLevel as typeof AUDIENCE_LEVELS[number] }),
-      ...(branchIdFilter && { branchId: branchIdFilter }),
-      ...(language      && { language }),
-    },
-  }) : null;
+  const total = paginate ? await prisma.book.count({ where }) : null;
 
   // ── Attach avg rating for each book (one groupBy query) ──────────────
   const bookIds = books.map((b) => b.id);
@@ -175,13 +185,6 @@ export async function GET(request: NextRequest) {
     payload.sort((a, b) =>
       ((a as { _scannedCopy?: unknown })._scannedCopy ? -1 : 0) -
       ((b as { _scannedCopy?: unknown })._scannedCopy ? -1 : 0)
-    );
-  }
-
-  // If sort=popular, re-sort by loan count client-side (server-side)
-  if (sort === "popular") {
-    (payload as { _count?: { loans: number } }[]).sort(
-      (a, b) => (b._count?.loans ?? 0) - (a._count?.loans ?? 0)
     );
   }
 

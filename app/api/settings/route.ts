@@ -69,6 +69,8 @@ const DEFAULTS: Record<string, string> = {
   // Member self-registration
   MEMBER_SELF_REGISTER:              "false",
   MEMBER_SELF_REGISTER_AUTO_APPROVE: "false",
+  // Let members renew their own loans from the "My Loans" page (off unless staff enable it)
+  MEMBER_SELF_RENEW:                 "false",
   // Member ID format
   MEMBER_ID_FORMAT:                  "MEM-{YYYY}-{RAND4}",
   MEMBER_ID_COUNTER:                 "0",

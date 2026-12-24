@@ -6,6 +6,11 @@ import { logActivity, actorFromSession, Actions } from "@/lib/activity-log";
 
 /** GET /api/books/[id]/copies — copies with current borrower + basket membership */
 export async function GET(_: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  // Includes borrower names, so staff only
+  const session = await auth();
+  if (!session || !can(session.user?.role, "STAFF"))
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const { id } = await params;
   const copies = await prisma.bookCopy.findMany({
     where:   { bookId: id },
