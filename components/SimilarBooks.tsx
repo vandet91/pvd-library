@@ -25,8 +25,8 @@ export default function SimilarBooks<T extends MinimalBook>({ bookId, coverStyle
   if (books.length === 0) return null;
 
   return (
-    <div className="px-5 pb-5 pt-4 border-t border-gray-100">
-      <h3 className="text-sm font-semibold text-gray-900 mb-3">{t("similarBooks")}</h3>
+    <div className="px-5 py-5 sm:px-7 border-t border-gray-100">
+      <h3 className="text-base font-bold text-gray-900 mb-3">{t("similarBooks")}</h3>
       <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
         {books.map((b) => (
           <button key={b.id} onClick={() => onSelect(b)} title={b.title} className="flex flex-col text-left min-w-0">

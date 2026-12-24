@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { BookOpen } from "lucide-react";
 
 export type BookCoverStyle = "spine" | "vignette" | "tilt" | "hardcover";
 
@@ -28,15 +27,23 @@ export function coverFrameStyle(frame: BookCoverFrame): React.CSSProperties {
   }
 }
 
-const GRADIENTS: [string, string][] = [
-  ["#3b4a6b", "#1e3a5f"], ["#7c3aed", "#4c1d95"],
-  ["#064e3b", "#047857"], ["#dc2626", "#7f1d1d"],
-  ["#d97706", "#78350f"], ["#0891b2", "#164e63"],
-  ["#b45309", "#92400e"], ["#ec4899", "#9d174d"],
+/** Cloth-binding colours for generated covers: [light side, dark side, ink]. */
+const CLOTHS: [string, string, string][] = [
+  ["#27456b", "#1a3151", "#f3e6c4"], // navy
+  ["#7a2e3a", "#591f29", "#f6dfc8"], // oxblood
+  ["#2f5d50", "#1f4238", "#f1e7c9"], // bottle green
+  ["#a8562f", "#7f3d1f", "#fdeed8"], // terracotta
+  ["#4a4168", "#332c4b", "#eadff2"], // aubergine
+  ["#1f6470", "#134650", "#dff0ea"], // petrol
+  ["#8a6a22", "#664d14", "#fdf3d6"], // ochre
+  ["#45505c", "#2e3740", "#eceae2"], // slate
 ];
 
-function gradForTitle(title: string): [string, string] {
-  return GRADIENTS[(title.charCodeAt(0) ?? 0) % GRADIENTS.length];
+/** Spreads neighbouring titles across colours and layouts; same title, same cover. */
+function hashTitle(title: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < title.length; i++) h = Math.imul(h ^ title.charCodeAt(i), 16777619);
+  return (h ^ (h >>> 15)) >>> 0;
 }
 
 /**
@@ -44,7 +51,7 @@ function gradForTitle(title: string): [string, string] {
  *
  * Props:
  *   coverImage  – real image URL (renders as <img> when provided)
- *   title       – book/ebook title (used for initials + gradient seed)
+ *   title       – book/ebook title (also picks the generated colour + layout)
  *   author      – optional author name shown in placeholder modes
  *   style       – "spine" | "vignette" | "tilt" | "hardcover"  (default "spine")
  *   gradFrom/To – override the auto gradient (useful for ebook-type colours)
@@ -74,45 +81,53 @@ export function BookCover({
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const coverImage = coverSrc && coverSrc !== failedSrc ? coverSrc : null;
 
-  const [gFromAuto, gToAuto] = gradForTitle(title);
-  const gFrom = gFromProp ?? gFromAuto;
-  const gTo   = gToProp   ?? gToAuto;
-  const initials = title.split(" ").filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+  const hash = hashTitle(title);
+  const [clothFrom, clothTo, ink] = CLOTHS[hash % CLOTHS.length];
+  const gFrom  = gFromProp ?? clothFrom;
+  const gTo    = gToProp   ?? clothTo;
+  const layout = (hash >>> 8) % 3;
+  // Long words in Latin script shrink to fit; Khmer has no spaces and wraps by itself
+  const longestWord = Math.max(0, ...(title.match(/[A-Za-z\u00C0-\u024F]+/g) ?? []).map((w) => w.length));
+  const titleSize   = Math.min(title.length > 42 ? 9.5 : 12, longestWord ? 112 / longestWord : 12);
 
-  /* ── Placeholder inner ───────────────────────────────────────────────── */
-  const Placeholder = ({ bgStyle }: { bgStyle?: React.CSSProperties }) => (
-    <div
-      style={{
-        width: "100%", height: "100%",
-        background: `linear-gradient(135deg, ${gFrom}, ${gTo})`,
-        display: "flex", flexDirection: "column",
-        alignItems: "flex-start", justifyContent: "flex-start",
-        padding: "14px 10px 36px 12px",
-        ...bgStyle,
-      }}
-    >
-      {/* Icon row */}
-      <BookOpen style={{ width: 24, height: 24, color: "rgba(255,255,255,.35)", flexShrink: 0, marginBottom: 8 }} />
-      {/* Title — flows naturally below icon */}
-      <span style={{
-        color: "rgba(255,255,255,.95)", fontSize: 12, fontWeight: 700,
-        lineHeight: 1.45, textAlign: "left",
-        overflow: "hidden", display: "-webkit-box",
-        WebkitLineClamp: 5, WebkitBoxOrient: "vertical" as const,
-      }}>
-        {title}
-      </span>
-      {/* Author — directly below title */}
-      {author && (
-        <span style={{
-          color: "rgba(255,255,255,.55)", fontSize: 9.5, lineHeight: 1.3,
-          textAlign: "left", marginTop: 5,
-          overflow: "hidden", display: "-webkit-box",
-          WebkitLineClamp: 1, WebkitBoxOrient: "vertical" as const,
-        }}>
-          {author}
-        </span>
+  /* ── Generated cover ─────────────────────────────────────────────────────
+     Sized in container units, so it reads the same as a thumbnail or full size. */
+  const Placeholder = () => (
+    <div style={{
+      position: "relative", width: "100%", height: "100%", containerType: "size",
+      background: `linear-gradient(135deg, ${gFrom}, ${gTo})`, color: ink,
+    }}>
+      {layout === 0 && (
+        <div style={{ position: "absolute", inset: "6cqw 6cqw 6cqw 11cqw", border: "0.8cqw double currentColor", opacity: 0.55 }} />
       )}
+      {layout === 1 && (
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: "30%", background: "currentColor", opacity: 0.14 }} />
+      )}
+      {layout === 2 && (
+        <div style={{ position: "absolute", right: "-34cqw", bottom: "-26cqw", width: "100cqw", height: "100cqw", borderRadius: "50%", border: "9cqw solid currentColor", opacity: 0.13 }} />
+      )}
+      <div style={{
+        position: "absolute", inset: "15cqw 12cqw 12cqw 17cqw",
+        display: "flex", flexDirection: "column", justifyContent: "space-between",
+        textAlign: layout === 0 ? "center" : "left",
+      }}>
+        <span style={{
+          fontSize: `${titleSize.toFixed(1)}cqw`, fontWeight: 700, lineHeight: 1.45,
+          overflow: "hidden", overflowWrap: "anywhere", display: "-webkit-box",
+          WebkitLineClamp: 6, WebkitBoxOrient: "vertical" as const,
+        }}>
+          {title}
+        </span>
+        {author && (
+          <span style={{
+            fontSize: "7.5cqw", lineHeight: 1.5, opacity: 0.85, flexShrink: 0,
+            overflow: "hidden", display: "-webkit-box",
+            WebkitLineClamp: 2, WebkitBoxOrient: "vertical" as const,
+          }}>
+            {author}
+          </span>
+        )}
+      </div>
     </div>
   );
 
@@ -253,24 +268,17 @@ export function BookCover({
   }
 
   /* ════════════════════════════════════════════════════════════════════════
-     SPINE SHADOW (default)
-     Left dark-edge gradient + right paper-strip.
+     SPINE (default)
+     The hinge where a cover folds, plus a faint light edge.
   ════════════════════════════════════════════════════════════════════════ */
   return (
     <div className={`w-full h-full relative ${className}`}>
       {coverImage ? <Img /> : <Placeholder />}
 
-      {/* Left spine shadow */}
       <div style={{
-        position: "absolute", left: 0, top: 0, bottom: 0, width: 7,
-        background: "linear-gradient(to right, rgba(0,0,0,.38), transparent)",
-        pointerEvents: "none",
-      }} />
-      {/* Right page-stack strip */}
-      <div style={{
-        position: "absolute", right: 0, top: 0, bottom: 0, width: 5,
-        background: "repeating-linear-gradient(to bottom, #e8dcc8 0, #e8dcc8 1px, #f5ead5 1px, #f5ead5 3px)",
-        opacity: .65, pointerEvents: "none",
+        position: "absolute", inset: 0, pointerEvents: "none",
+        background: "linear-gradient(to right, rgba(255,255,255,.16) 0, rgba(255,255,255,.04) 2.5%, rgba(0,0,0,.24) 5%, rgba(255,255,255,.10) 6.5%, transparent 11%)",
+        boxShadow: "inset 0 0 0 1px rgba(0,0,0,.07)",
       }} />
     </div>
   );

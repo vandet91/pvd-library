@@ -1,9 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
-import { notFound, redirect } from "next/navigation";
-import { getLocale } from "next-intl/server";
+import { notFound } from "next/navigation";
+import { getLocale, getTranslations } from "next-intl/server";
 import Link from "next/link";
-import { ArrowLeft, ExternalLink, Eye, Lock, LogIn } from "lucide-react";
+import { ArrowLeft, Lock, LogIn } from "lucide-react";
 import EbookViewer from "@/components/shared/EbookViewer";
 
 export default async function EbookViewPage({
@@ -20,6 +20,10 @@ export default async function EbookViewPage({
   });
   if (!ebook) notFound();
 
+  const t = await getTranslations("reader");
+  const backHref     = `/${locale}/ebooks`;
+  const displayTitle = locale === "km" && ebook.titleKm ? ebook.titleKm : ebook.title;
+
   const session = await auth();
   const isAdmin = session?.user?.role === "ADMIN";
 
@@ -27,39 +31,26 @@ export default async function EbookViewPage({
   if (!ebook.isPublic && !session) {
     // Show a login wall instead of 404 so users know the resource exists
     return (
-      <div className="min-h-screen bg-gray-900 flex flex-col items-center justify-center gap-6 p-8 text-center">
-        <div className="w-16 h-16 rounded-2xl bg-white/10 flex items-center justify-center">
-          <Lock className="w-8 h-8 text-white/70" />
-        </div>
-        <div>
-          <h1 className="text-xl font-bold text-white mb-2">Members Only</h1>
-          <p className="text-white/60 text-sm max-w-sm">
-            <span className="font-semibold text-white">&ldquo;{ebook.title}&rdquo;</span>{" "}
-            is available to library members only. Please log in to access this resource.
-          </p>
-        </div>
-        <div className="flex flex-col sm:flex-row gap-3">
-          <Link
-            href={`/${locale}/auth/login?callbackUrl=/${locale}/ebooks/${id}`}
-            className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white px-5 py-2.5 rounded-xl text-sm font-medium transition-colors"
-          >
-            <LogIn className="w-4 h-4" /> Log in to read
+      <main className="flex min-h-dvh flex-col items-center justify-center bg-gray-100 p-6 text-center">
+        <Lock aria-hidden className="mb-4 h-8 w-8 text-gray-500" />
+        <h1 className="text-2xl font-bold text-gray-900">{t("membersOnly")}</h1>
+        <p className="mt-2 max-w-md text-base leading-relaxed text-gray-600">{t("membersOnlyHint", { title: displayTitle })}</p>
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          <Link href={`/${locale}/member/login`}
+            className="flex min-h-11 items-center gap-2 rounded-lg bg-gray-900 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-gray-700">
+            <LogIn className="h-4 w-4" />{t("signIn")}
           </Link>
-          <Link
-            href={`/${locale}/ebooks`}
-            className="flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white px-5 py-2.5 rounded-xl text-sm font-medium transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" /> Back to library
+          <Link href={backHref}
+            className="flex min-h-11 items-center gap-2 rounded-lg border border-gray-300 bg-white px-5 py-2 text-sm font-semibold text-gray-800 transition-colors hover:border-gray-500">
+            <ArrowLeft className="h-4 w-4" />{t("back")}
           </Link>
         </div>
-      </div>
+      </main>
     );
   }
 
   // Increment view (only for the viewer, not the login-wall)
   await prisma.ebook.update({ where: { id }, data: { views: { increment: 1 } } });
-
-  const displayTitle = locale === "km" && ebook.titleKm ? ebook.titleKm : ebook.title;
 
   /* ── Access URL: route through the secure download endpoint ─────────── */
   // For protected ebooks the direct fileUrl is never sent to the browser;
@@ -69,49 +60,12 @@ export default async function EbookViewPage({
     : ebook.fileUrl;
 
   return (
-    <div className="min-h-screen bg-gray-900 flex flex-col">
-      {/* Top bar */}
-      <div className="bg-gray-800 text-white px-4 py-3 flex items-center justify-between flex-shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
-          <Link href={`/${locale}/ebooks`}
-            className="flex items-center gap-1.5 text-white/70 hover:text-white text-sm transition-colors flex-shrink-0">
-            <ArrowLeft className="w-4 h-4" />
-            Back
-          </Link>
-          <span className="text-white/30">|</span>
-          <h1 className="text-sm font-medium text-white truncate">{displayTitle}</h1>
-          {ebook.author && (
-            <span className="text-white/50 text-xs flex-shrink-0">— {ebook.author.name}</span>
-          )}
-          {!ebook.isPublic && (
-            <span className="flex items-center gap-1 text-xs bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full flex-shrink-0">
-              <Lock className="w-3 h-3" /> Members Only
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-3 flex-shrink-0">
-          <span className="flex items-center gap-1 text-xs text-white/40">
-            <Eye className="w-3.5 h-3.5" />{ebook.views + 1}
-          </span>
-          {/* Only show "Open original" link to admins for protected ebooks */}
-          {(ebook.isPublic || isAdmin) && (
-            <a
-              href={accessUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 text-white text-xs px-3 py-1.5 rounded-lg transition-colors"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              Open original
-            </a>
-          )}
-        </div>
-      </div>
-
-      {/* Viewer — uses secure proxy URL for protected ebooks */}
-      <div className="flex-1">
-        <EbookViewer type={ebook.ebookType} url={accessUrl} title={displayTitle} />
-      </div>
-    </div>
+    <EbookViewer
+      id={id} type={ebook.ebookType} url={accessUrl} title={displayTitle}
+      author={ebook.author?.name} coverImage={ebook.coverImage}
+      membersOnly={!ebook.isPublic} backHref={backHref}
+      // For protected e-books only admins may open the file outside the reader
+      originalUrl={ebook.isPublic || isAdmin ? accessUrl : undefined}
+    />
   );
 }

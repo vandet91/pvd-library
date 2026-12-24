@@ -13,7 +13,10 @@ const FOOTER_KEYS = [
 
 export default async function EbooksPage() {
   const keys = ["OPAC_THEME", "OPAC_FULL_WIDTH", "OPAC_PAGE_BG", "OPAC_FONT", "OPAC_FONT_EN", "OPAC_FONT_KM", "OPAC_CUSTOM_FONTS", "BOOK_SALE_ENABLED", "AI_SEARCH_MEMBER", "PUBLIC_PAGINATION_MODE", "PUBLIC_PAGINATION_LIMIT", "BOOK_COVER_STYLE", "BOOK_COVER_FRAME", ...FOOTER_KEYS];
-  const rows = await prisma.settings.findMany({ where: { key: { in: keys } } });
+  const [rows, ebookCount] = await Promise.all([
+    prisma.settings.findMany({ where: { key: { in: keys } } }),
+    prisma.ebook.count(),
+  ]);
   const s = Object.fromEntries(rows.map((r) => [r.key, r.value]));
 
   const googleFontsUrl = buildGoogleFontsUrl([s.OPAC_FONT_EN, s.OPAC_FONT_KM, s.OPAC_FONT]);
@@ -28,6 +31,7 @@ export default async function EbooksPage() {
         </>
       )}
     <EbooksClient
+      ebookCount={ebookCount}
       opacTheme={s.OPAC_THEME ?? "royal"}
       fullWidth={s.OPAC_FULL_WIDTH === "true"}
       pageBg={(s.OPAC_PAGE_BG ?? "light") as "light" | "white" | "dark"}

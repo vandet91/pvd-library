@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import Link from "next/link";
 import PublicFooter from "@/components/shared/PublicFooter";
@@ -8,8 +8,7 @@ import FontLoader from "@/components/shared/FontLoader";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import {
-  Search, BookOpen, FileText, BookMarked, Link2, Video, Music,
-  Eye, ChevronLeft, ChevronRight, Flame, Lock, X, ShoppingBag, ArrowRight, Loader2,
+  Search, BookOpen, BookMarked, ChevronLeft, ChevronRight, X, ShoppingBag, ArrowRight, Loader2,
 } from "lucide-react";
 import MemberHeader from "@/components/shared/MemberHeader";
 import Pagination from "@/components/shared/Pagination";
@@ -20,61 +19,20 @@ import { useLibraryLogo } from "@/context/library-logo";
 import useEmblaCarousel from "embla-carousel-react";
 import Autoplay from "embla-carousel-autoplay";
 import BookSearchChat from "@/components/BookSearchChat";
-import { BookCover, type BookCoverStyle, type BookCoverFrame, coverFrameStyle } from "@/components/BookCover";
+import type { BookCoverStyle, BookCoverFrame } from "@/components/BookCover";
+import { CoverFrame, RatingLabel } from "@/components/discover/BookCard";
+import EbookCard, { EBOOK_TYPES, EbookTypeLabel, ebookCover, type Ebook } from "@/components/discover/EbookCard";
 
-interface Ebook {
-  id: string; title: string; titleKm?: string; description?: string;
-  ebookType: string; coverImage?: string; views: number; language: string;
-  isPublic: boolean; fileUrl: string | null;
-  category?: { name: string } | null;
-  author?:   { name: string } | null;
-  avgRating?:   number | null;
-  ratingCount?: number;
-}
+const TYPES = ["ALL", ...Object.keys(EBOOK_TYPES)];
 
-const TYPE_META: Record<string, { icon: React.ReactNode; labelKey: string; color: string; bg: string; gradFrom: string; gradTo: string }> = {
-  PDF:   { icon: <FileText   className="w-4 h-4" />, labelKey: "pdf",   color: "text-red-600",     bg: "bg-red-50",     gradFrom: "from-red-600",    gradTo: "to-red-800" },
-  EPUB:  { icon: <BookMarked className="w-4 h-4" />, labelKey: "epub",  color: "text-blue-600",    bg: "bg-blue-50",    gradFrom: "from-blue-600",   gradTo: "to-blue-800" },
-  LINK:  { icon: <Link2      className="w-4 h-4" />, labelKey: "link",  color: "text-gray-600",    bg: "bg-gray-100",   gradFrom: "from-gray-500",   gradTo: "to-gray-700" },
-  VIDEO: { icon: <Video      className="w-4 h-4" />, labelKey: "video", color: "text-violet-600",  bg: "bg-violet-50",  gradFrom: "from-violet-600", gradTo: "to-violet-900" },
-  AUDIO: { icon: <Music      className="w-4 h-4" />, labelKey: "audio", color: "text-emerald-600", bg: "bg-emerald-50", gradFrom: "from-emerald-600",gradTo: "to-emerald-900" },
-};
-
-const ACTION_KEY: Record<string, string> = {
-  PDF: "read", EPUB: "read", LINK: "open", VIDEO: "watch", AUDIO: "listen",
-};
-
-const TYPES = ["ALL", "PDF", "EPUB", "VIDEO", "AUDIO", "LINK"];
-
-// ── EbookCoverAdapter — maps ebookType gradient → shared BookCover ───────────
-function EbookCover({
-  coverImage, title, ebookType, style, className = "",
-}: {
-  coverImage?: string | null;
-  title: string;
-  ebookType: string;
-  style: BookCoverStyle;
-  className?: string;
-}) {
-  const meta = TYPE_META[ebookType];
-  // Strip Tailwind class prefix (e.g. "from-red-600" → "#dc2626")
-  const gradMap: Record<string, string> = {
-    "from-red-600": "#dc2626", "to-red-800": "#991b1b",
-    "from-blue-600": "#2563eb", "to-blue-800": "#1e40af",
-    "from-gray-500": "#6b7280", "to-gray-700": "#374151",
-    "from-violet-600": "#7c3aed", "to-violet-900": "#4c1d95",
-    "from-emerald-600": "#059669", "to-emerald-900": "#064e3b",
-  };
-  const gFrom = gradMap[meta?.gradFrom ?? ""] ?? "#4f46e5";
-  const gTo   = gradMap[meta?.gradTo   ?? ""] ?? "#3730a3";
-
-  return <BookCover coverImage={coverImage} title={title} style={style} gradFrom={gFrom} gradTo={gTo} className={className} />;
-}
+/** With only a handful of titles the full list says it all, so the "new" and "most viewed" sections stay hidden. */
+const MIN_FOR_SECTIONS = 7;
 
 export default function EbooksClient({
   opacTheme,
   initialSaleEnabled,
   initialAiEnabled,
+  ebookCount = 0,
   paginationMode = "loadmore",
   paginationLimit = 20,
   footerEnabled = false,
@@ -94,6 +52,8 @@ export default function EbooksClient({
   opacTheme: string;
   initialSaleEnabled: boolean;
   initialAiEnabled: boolean;
+  /** Known from the server, so space for the sections is held only when they will appear. */
+  ebookCount?: number;
   paginationMode?: "loadmore" | "numbers";
   paginationLimit?: number;
   footerEnabled?: boolean;
@@ -119,7 +79,7 @@ export default function EbooksClient({
   const libraryName = useLibraryName();
   const libraryLogo = useLibraryLogo();
   const router = useRouter();
-  const { data: session, status } = useSession();
+  const { status } = useSession();
 
   const [ebooks,      setEbooks]      = useState<Ebook[]>([]);
   const [featured,        setFeatured]        = useState<Ebook[]>([]);
@@ -148,8 +108,11 @@ export default function EbooksClient({
   const [ratingToast,   setRatingToast]   = useState<string | null>(null);
 
   // Carousel
-  const autoplay = useRef(Autoplay({ delay: 4500, stopOnInteraction: false }));
-  const [emblaRef, emblaApi] = useEmblaCarousel({ loop: true }, [autoplay.current]);
+  const [carouselPlugins] = useState(() => [Autoplay({
+    delay: 5000, stopOnInteraction: false, stopOnMouseEnter: true, stopOnFocusIn: true,
+    breakpoints: { "(prefers-reduced-motion: reduce)": { active: false } },
+  })]);
+  const [emblaRef, emblaApi] = useEmblaCarousel({ loop: true, align: "start" }, carouselPlugins);
 
   // Keep in sync if settings changed since the page was SSR'd
   useEffect(() => {
@@ -166,11 +129,11 @@ export default function EbooksClient({
   // Load featured (newest) and most viewed once
   useEffect(() => {
     Promise.all([
-      fetch("/api/ebooks?sort=newest&limit=6").then((r) => r.json()),
-      fetch("/api/ebooks?sort=views&limit=10").then((r) => r.json()),
+      fetch("/api/ebooks?sort=newest&limit=8").then((r) => r.json()),
+      fetch("/api/ebooks?sort=views&limit=8").then((r) => r.json()),
     ]).then(([newest, viewed]: [Ebook[], Ebook[]]) => {
-      setFeatured(newest.slice(0, 6));
-      setMostViewed(viewed.slice(0, 10));
+      setFeatured(newest.slice(0, 8));
+      setMostViewed(viewed.slice(0, 8));
       setSectionsLoading(false);
     }).catch(() => setSectionsLoading(false));
   }, []);
@@ -213,6 +176,13 @@ export default function EbooksClient({
         if (d.myRating) { setRatingScore(d.myRating.score); setRatingReview(d.myRating.review ?? ""); }
       })
       .catch(() => {});
+  }, [ratingTarget]);
+
+  useEffect(() => {
+    if (!ratingTarget) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setRatingTarget(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, [ratingTarget]);
 
   async function handleRatingSubmit() {
@@ -259,13 +229,26 @@ export default function EbooksClient({
     } finally { setRatingLoading(false); }
   }
 
-  const showHero = !query && typeFilter === "ALL";
-  const displayFeatured = featured.length > 0 ? featured : (sectionsLoading ? [] : ebooks.slice(0, 6));
-  const tLabel = (key: string) => t(key as Parameters<typeof t>[0]);
+  const hasFilters      = !!query || typeFilter !== "ALL";
+  const showHero        = !hasFilters;
+  const showSections    = showHero && featured.length >= MIN_FOR_SECTIONS;
+  const signedIn        = status === "authenticated";
+  // Real covers first: they make the better display
+  const displayBooks    = [...mostViewed].sort((a, b) => Number(!!b.coverImage) - Number(!!a.coverImage)).slice(0, 3);
+  const typeLabel       = (type: string) => type === "ALL" ? t("allTypes") : t(EBOOK_TYPES[type].labelKey as Parameters<typeof t>[0]);
+  const gridCols        = `grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-x-5 gap-y-8 ${fullWidth ? "xl:grid-cols-8 2xl:grid-cols-10" : ""}`;
+
+  function clearFilters() { setQuery(""); setDebouncedQuery(""); setTypeFilter("ALL"); }
+  function scrollToCatalog() {
+    document.getElementById("ebook-catalog")?.scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
+  }
 
   return (
     <>
-    <div className={`min-h-screen opac-font-root ${pageBg === "white" ? "bg-white" : pageBg === "dark" ? "bg-slate-950 page-dark" : "bg-gray-200"}`}>
+    <div className={`min-h-screen opac-font-root ${pageBg === "white" ? "bg-white" : pageBg === "dark" ? "bg-slate-950 page-dark" : "bg-gray-200"}`}
+      style={{ "--opac-accent": theme.accentHex } as React.CSSProperties}>
       <FontLoader
         fonts={pageFontEn !== "default" || pageFontKm !== "default"
           ? { en: pageFontEn, km: pageFontKm }
@@ -298,7 +281,7 @@ export default function EbooksClient({
 
             <span className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white ${theme.navActiveTab} cursor-default whitespace-nowrap`}>
               <BookMarked className={`w-3.5 h-3.5 ${theme.navBrandIcon}`} />
-              {to("eLibrary")}
+              <span className="hidden sm:inline">{to("eLibrary")}</span>
             </span>
 
             {saleEnabled && (
@@ -316,66 +299,55 @@ export default function EbooksClient({
       </nav>
 
       {/* ── Hero ────────────────────────────────────────────────────────── */}
-      <header className="text-white px-4 py-8 overflow-hidden relative" style={{ background: 'var(--m-hero-bg)' }}>
-
-        {/* Subtle dot-grid background */}
-        <div className="absolute inset-0 pointer-events-none select-none"
-          style={{ backgroundImage: "radial-gradient(circle, rgba(255,255,255,0.055) 1px, transparent 1px)", backgroundSize: "28px 28px" }} />
-        {/* Glow blobs */}
-        <div className={`absolute -top-10 right-1/3 w-80 h-80 ${theme.heroGlow1} rounded-full blur-3xl pointer-events-none`} />
-        <div className={`absolute bottom-0 right-0 w-64 h-64 ${theme.heroGlow2} rounded-full blur-3xl pointer-events-none`} />
-
-        <div className={`${fullWidth ? "w-full" : "max-w-6xl mx-auto"} relative`}>
-          <div className="flex items-center gap-6">
+      <header className="text-white overflow-hidden relative" style={{ background: 'var(--m-hero-bg)' }}>
+        <div className={`${cx} relative`}>
+          <div className="flex items-center gap-10">
 
             {/* ── Left: text + search ── */}
-            <div className="flex-1 min-w-0">
-              <h1 className="text-2xl sm:text-3xl font-bold leading-tight mb-1">{t("title")}</h1>
-              <p className="text-white/60 text-sm mb-5">{t("subtitle")}</p>
+            <div className="flex-1 min-w-0 py-10 sm:py-14">
+              <h1 className="text-3xl sm:text-4xl lg:text-[2.75rem] font-bold leading-tight text-balance mb-2">{t("title")}</h1>
+              <p className="text-white/75 text-base mb-6">{t("subtitle")}</p>
 
-              {/* Auto-search bar */}
-              <div className="max-w-2xl">
-                <div className="flex items-stretch bg-white rounded-2xl shadow-xl ring-2 ring-white/15 focus-within:ring-white/35 transition-all duration-200 overflow-hidden">
-                  {/* Input section */}
-                  <div className="relative flex-1 min-w-0 flex items-center">
-                    <div className="absolute left-4 pointer-events-none text-gray-400">
-                      {loading
-                        ? <Loader2 className="w-4 h-4 animate-spin" />
-                        : <Search className="w-4 h-4" />
-                      }
-                    </div>
-                    <input
-                      type="text"
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === "Enter") setDebouncedQuery(query); }}
-                      placeholder={t("searchPlaceholder")}
-                      className="w-full pl-11 pr-8 py-3.5 text-gray-900 text-sm focus:outline-none bg-transparent"
-                    />
-                    {query && (
-                      <button
-                        onClick={() => { setQuery(""); setDebouncedQuery(""); }}
-                        className="absolute right-2 p-1 rounded-full text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                  {/* Type select */}
-                  <div className="border-l border-gray-200 flex-shrink-0">
-                    <select
-                      value={typeFilter}
-                      onChange={(e) => setTypeFilter(e.target.value)}
-                      className="h-full px-3 text-sm text-gray-600 bg-white focus:outline-none cursor-pointer w-[120px]"
-                    >
-                      {TYPES.map((type) => (
-                        <option key={type} value={type}>
-                          {type === "ALL" ? t("allTypes") : tLabel(TYPE_META[type]?.labelKey ?? type)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
+              {/* Search — filters as you type */}
+              <div className="opac-ring relative flex max-w-2xl items-center rounded-xl bg-white shadow-lg">
+                <span className="pointer-events-none absolute left-4 text-gray-500">
+                  {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Search className="h-5 w-5" />}
+                </span>
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") { setDebouncedQuery(query); scrollToCatalog(); } }}
+                  placeholder={t("searchPlaceholder")}
+                  aria-label={t("searchPlaceholder")}
+                  className="h-14 w-full rounded-xl bg-transparent pl-12 pr-12 text-base text-gray-900 placeholder:text-gray-500 focus:outline-none"
+                />
+                {query && (
+                  <button
+                    onClick={() => { setQuery(""); setDebouncedQuery(""); }}
+                    aria-label={to("clearFilters")}
+                    className="absolute right-2 flex h-10 w-10 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-800 transition-colors"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+
+              {/* Browse by type — scrolls sideways on phones */}
+              <div role="group" aria-label={t("ebookType")}
+                className="scrollbar-hide -mx-4 mt-5 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
+                {TYPES.map((type) => {
+                  const on   = typeFilter === type;
+                  const Icon = EBOOK_TYPES[type]?.icon;
+                  return (
+                    <button key={type} aria-pressed={on} onClick={() => setTypeFilter(type)}
+                      className={`flex h-9 flex-shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-sm font-medium transition-colors
+                        ${on ? "bg-white text-slate-900" : "bg-white/12 text-white hover:bg-white/25"}`}>
+                      {Icon && <Icon aria-hidden className="h-3.5 w-3.5" />}
+                      {typeLabel(type)}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -439,217 +411,107 @@ export default function EbooksClient({
                   </div>
                 </div>
               </Link>
+            ) : displayBooks.length === 3 ? (
+              /* The three most-opened e-books, standing on the edge of the page */
+              <div className="hidden lg:flex flex-shrink-0 self-end items-end animate-fade-in pr-2" aria-hidden>
+                {displayBooks.map((ebook, i) => (
+                  <Link key={ebook.id} href={`/${locale}/ebooks/${ebook.id}`} tabIndex={-1}
+                    className={`group block transition-transform duration-300 hover:-translate-y-2
+                      ${["w-32 -mr-4 -rotate-6 translate-y-5", "z-10 w-44 translate-y-3", "w-32 -ml-4 rotate-6 translate-y-5"][i]}`}>
+                    <CoverFrame book={ebookCover(ebook, locale)} coverStyle={coverStyle} coverFrame="shadow" />
+                  </Link>
+                ))}
+              </div>
             ) : null}
 
           </div>
         </div>
       </header>
 
-      {/* ── Featured carousel ────────────────────────────────────────────── */}
-      {showHero && (sectionsLoading || displayFeatured.length > 0) && (
-        <section className={`${cx} pt-10 pb-2 w-full`}>
-
-          {/* Header */}
-          <div className="flex items-center justify-between mb-6">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600
-                flex items-center justify-center shadow-md shadow-blue-200 flex-shrink-0">
-                <BookMarked className="w-5 h-5 text-white" />
+      {showHero && sectionsLoading && ebookCount >= MIN_FOR_SECTIONS && (
+        <section aria-hidden className={`${cx} pt-12 w-full animate-pulse`}>
+          <div className="mb-6 h-14 w-48 rounded bg-gray-200" />
+          <div className="flex gap-5 overflow-hidden">
+            {Array.from({ length: fullWidth ? 10 : 6 }).map((_, i) => (
+              <div key={i} className={`flex-shrink-0 w-[42%] sm:w-[31%] md:w-[23%] lg:w-[calc(16.666%-1.05rem)] ${fullWidth ? "xl:w-[calc(12.5%-1.1rem)]" : ""}`}>
+                <div className="aspect-[2/3] rounded-l-[3px] rounded-r-lg bg-gray-200" />
+                <div className="mt-3 h-14 w-4/5 rounded bg-gray-200" />
               </div>
-              <div>
-                <h2 className="text-xl font-extrabold text-gray-900 leading-tight tracking-tight">
-                  {t("featured")}
-                </h2>
-                <p className="text-sm text-gray-400 mt-0.5">{t("featuredSubtitle", { count: displayFeatured.length })}</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2.5">
-              <button
-                onClick={() => document.getElementById("ebook-catalog")?.scrollIntoView({ behavior: "smooth" })}
-                className="hidden sm:flex items-center gap-1.5 text-sm font-semibold text-gray-600
-                  hover:text-gray-900 px-4 py-2 rounded-xl border border-gray-200
-                  hover:border-gray-300 hover:bg-gray-50 transition-all duration-150">
-                {t("viewAll")} <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-              <div className="flex items-center gap-1">
-              <button onClick={() => emblaApi?.scrollPrev()}
-                className="w-9 h-9 rounded-xl bg-white border border-gray-200 shadow-sm
-                  flex items-center justify-center text-gray-600
-                  hover:bg-gray-900 hover:text-white hover:border-gray-900 hover:shadow-md
-                  active:scale-95 transition-all duration-150">
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button onClick={() => emblaApi?.scrollNext()}
-                className="w-9 h-9 rounded-xl bg-white border border-gray-200 shadow-sm
-                  flex items-center justify-center text-gray-600
-                  hover:bg-gray-900 hover:text-white hover:border-gray-900 hover:shadow-md
-                  active:scale-95 transition-all duration-150">
-                <ChevronRight className="w-4 h-4" />
-              </button>
-              </div>
-            </div>
+            ))}
           </div>
-
-          {/* Embla carousel — portrait cards */}
-          {sectionsLoading ? (
-            <div className="flex gap-5">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <div key={i} className="flex-shrink-0 w-[calc(50%-10px)] sm:w-[calc(33.333%-14px)] md:w-[calc(25%-15px)] lg:w-[calc(20%-16px)] animate-pulse flex flex-col">
-                  <div className="w-full aspect-[2/3] bg-gray-200 rounded-2xl flex-shrink-0" />
-                  <div className="mt-3 h-[56px]">
-                    <div className="h-3.5 bg-gray-200 rounded-full w-4/5 mb-1.5" />
-                    <div className="h-3 bg-gray-100 rounded-full w-3/5" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-          <div
-            ref={emblaRef}
-            className="overflow-hidden py-3 -my-3"
-          >
-            <div className="flex -ml-5">
-              {displayFeatured.map((ebook) => {
-                const meta = TYPE_META[ebook.ebookType];
-                return (
-                  <Link key={ebook.id} href={`/${locale}/ebooks/${ebook.id}`}
-                    className={`flex-[0_0_50%] sm:flex-[0_0_33.333%] md:flex-[0_0_25%] lg:flex-[0_0_20%] ${fullWidth ? "lg:flex-[0_0_16.666%] xl:flex-[0_0_14.285%] 2xl:flex-[0_0_11.111%]" : ""} min-w-0 pl-5 flex flex-col group`}>
-                    <div className="w-full aspect-[2/3] rounded-2xl overflow-hidden
-                      group-hover:-translate-y-2
-                      transition-all duration-300 bg-gray-100 flex-shrink-0 relative"
-                      style={coverFrame !== "none" ? coverFrameStyle(coverFrame) : undefined}>
-                      <EbookCover coverImage={ebook.coverImage} title={ebook.title} ebookType={ebook.ebookType} style={coverStyle} />
-                      {/* NEW badge */}
-                      <div className="absolute top-2.5 left-2.5 bg-blue-500 text-white
-                        text-[10px] font-extrabold px-2 py-0.5 rounded-md tracking-wide uppercase shadow-sm">
-                        {to("newBadge")}
-                      </div>
-                      {/* Type badge */}
-                      {meta && (
-                        <span className={`absolute top-2.5 right-2.5 inline-flex items-center justify-center ${meta.bg} ${meta.color} p-1 rounded-full shadow-sm [&_svg]:w-3 [&_svg]:h-3`}>
-                          {meta.icon}
-                        </span>
-                      )}
-                      {/* Lock */}
-                      {!ebook.isPublic && (
-                        <div className="absolute bottom-2.5 right-2.5">
-                          <span className="inline-flex items-center bg-amber-500 text-white p-0.5 rounded-full shadow">
-                            <Lock className="w-2.5 h-2.5" />
-                          </span>
-                        </div>
-                      )}
-                      {/* Views */}
-                      <div className="absolute bottom-2.5 left-2.5 flex items-center gap-0.5
-                        bg-black/60 backdrop-blur-sm text-white px-2 py-1 rounded-lg">
-                        <Eye className="w-3 h-3 text-white/70" />
-                        <span className="text-xs font-bold">{ebook.views}</span>
-                      </div>
-                    </div>
-                    <div className="mt-3 h-[56px] overflow-hidden">
-                      <p className="text-sm font-bold text-gray-900 line-clamp-2 leading-snug">
-                        {locale === "km" && ebook.titleKm ? ebook.titleKm : ebook.title}
-                      </p>
-                      <p className="text-xs text-gray-400 truncate mt-0.5">{ebook.author?.name || " "}</p>
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
-          )}
         </section>
       )}
 
-      {/* ── Most viewed ───────────────────────────────────────────────────── */}
-      {showHero && (sectionsLoading || mostViewed.length > 0) && (
-        <section className={`${cx} pt-8 pb-2 w-full`}>
-
-          {/* Header */}
-          <div className="flex items-center justify-between mb-6">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-orange-400 to-red-500
-                flex items-center justify-center shadow-md shadow-orange-200 flex-shrink-0">
-                <Flame className="w-5 h-5 text-white" />
-              </div>
-              <div>
-                <h2 className="text-xl font-extrabold text-gray-900 leading-tight tracking-tight">
-                  {t("mostViewed")}
-                </h2>
-                <p className="text-sm text-gray-400 mt-0.5">{t("mostViewedSubtitle")}</p>
-              </div>
+      {/* ── New in the E-Library ─────────────────────────────────────────── */}
+      {showSections && (
+        <section className={`${cx} pt-12 w-full`}>
+          <div className="mb-6 flex items-end justify-between gap-4">
+            <div>
+              <h2 className="text-2xl font-bold leading-tight text-gray-900">{t("featured")}</h2>
+              <p className="mt-1 text-sm text-gray-500">{t("featuredSubtitle", { count: featured.length })}</p>
+            </div>
+            <div className="flex flex-shrink-0 items-center gap-2">
+              <button onClick={scrollToCatalog}
+                className="hidden h-10 items-center gap-1 rounded-lg px-3 text-sm font-semibold text-gray-700 hover:underline underline-offset-4 sm:flex">
+                {t("viewAll")} <ChevronRight className="h-4 w-4" />
+              </button>
+              <button onClick={() => emblaApi?.scrollPrev()} aria-label={to("previous")}
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 bg-white text-gray-700 transition-colors hover:border-gray-500">
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button onClick={() => emblaApi?.scrollNext()} aria-label={to("next")}
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 bg-white text-gray-700 transition-colors hover:border-gray-500">
+                <ChevronRight className="h-4 w-4" />
+              </button>
             </div>
           </div>
 
-          {sectionsLoading ? (
-            <div className="flex gap-5">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <div key={i} className="flex-shrink-0 w-[calc(50%-10px)] sm:w-[calc(33.333%-14px)] md:w-[calc(25%-15px)] lg:w-[calc(20%-16px)] animate-pulse flex flex-col">
-                  <div className="w-full aspect-[2/3] bg-gray-200 rounded-2xl flex-shrink-0" />
-                  <div className="mt-3 h-[56px]">
-                    <div className="h-3.5 bg-gray-200 rounded-full w-4/5 mb-1.5" />
-                    <div className="h-3 bg-gray-100 rounded-full w-3/5" />
-                  </div>
+          {/* Vertical padding leaves room for shadows and the hover lift inside overflow-hidden */}
+          <div ref={emblaRef} className="-mx-3 -my-4 overflow-hidden px-3 py-4">
+            <div className="-ml-5 flex">
+              {featured.map((ebook) => (
+                <div key={ebook.id}
+                  className={`min-w-0 flex-[0_0_46%] pl-5 sm:flex-[0_0_33.333%] md:flex-[0_0_25%] lg:flex-[0_0_16.666%] ${fullWidth ? "xl:flex-[0_0_12.5%] 2xl:flex-[0_0_10%]" : ""}`}>
+                  <EbookCard ebook={ebook} coverStyle={coverStyle} coverFrame={coverFrame} signedIn={signedIn} />
                 </div>
               ))}
             </div>
-          ) : (
-          <div className="flex gap-5 overflow-x-auto pt-3 -mt-3 pb-4 scrollbar-hide">
+          </div>
+        </section>
+      )}
+
+      {/* ── Most viewed — a ranked list, numbers first ────────────────────── */}
+      {showSections && mostViewed.length > 0 && (
+        <section className={`${cx} pt-14 w-full`}>
+          <h2 className="text-2xl font-bold leading-tight text-gray-900">{t("mostViewed")}</h2>
+          <p className="mb-5 mt-1 text-sm text-gray-500">{t("mostViewedSubtitle")}</p>
+          <ol className="grid gap-x-10 border-t border-gray-200 md:grid-flow-col md:grid-cols-2 md:grid-rows-4">
             {mostViewed.map((ebook, idx) => {
-              const meta = TYPE_META[ebook.ebookType];
+              const cover = ebookCover(ebook, locale);
               return (
-                <Link key={ebook.id} href={`/${locale}/ebooks/${ebook.id}`}
-                  className={`flex-shrink-0 w-[calc(50%-10px)] sm:w-[calc(33.333%-14px)] md:w-[calc(25%-15px)] lg:w-[calc(20%-16px)] ${fullWidth ? "lg:w-[calc(16.666%-17px)] xl:w-[calc(14.285%-17px)] 2xl:w-[calc(11.111%-18px)]" : ""} group flex flex-col`}>
-                  <div className="w-full aspect-[2/3] rounded-2xl overflow-hidden relative
-                    group-hover:-translate-y-2
-                    transition-all duration-300 bg-gray-100 flex-shrink-0"
-                    style={coverFrame !== "none" ? coverFrameStyle(coverFrame) : undefined}>
-                    <EbookCover coverImage={ebook.coverImage} title={ebook.title} ebookType={ebook.ebookType} style={coverStyle} />
-                    {/* Rank badge */}
-                    <div className={`absolute top-2.5 left-2.5 w-7 h-7 rounded-lg flex items-center justify-center
-                      text-xs font-extrabold shadow-md border border-white/30
-                      ${idx === 0 ? "bg-yellow-400 text-gray-900"
-                        : idx === 1 ? "bg-gray-300 text-gray-700"
-                        : idx === 2 ? "bg-amber-600 text-white"
-                        : "bg-black/60 backdrop-blur-sm text-white"}`}>
+                <li key={ebook.id} className="min-w-0 border-b border-gray-200">
+                  <Link href={`/${locale}/ebooks/${ebook.id}`} className="group flex w-full items-center gap-4 py-3">
+                    <span className={`w-8 flex-shrink-0 text-center text-2xl font-bold tabular-nums ${idx < 3 ? "text-gray-900" : "text-gray-400"}`}>
                       {idx + 1}
-                    </div>
-                    {/* Type badge */}
-                    {meta && (
-                      <span className={`absolute top-2.5 right-2.5 inline-flex items-center justify-center ${meta.bg} ${meta.color} p-1 rounded-full shadow-sm [&_svg]:w-3 [&_svg]:h-3`}>
-                        {meta.icon}
-                      </span>
-                    )}
-                    {/* Views */}
-                    <div className="absolute bottom-2.5 left-2.5 flex items-center gap-1
-                      bg-black/60 backdrop-blur-sm text-white px-2 py-1 rounded-lg">
-                      <Eye className="w-3 h-3 text-white/70" />
-                      <span className="text-xs font-bold">{ebook.views}</span>
-                    </div>
-                    {!ebook.isPublic && (
-                      <div className="absolute bottom-2.5 right-2.5">
-                        <span className="inline-flex items-center bg-amber-500 text-white p-0.5 rounded-full shadow">
-                          <Lock className="w-2.5 h-2.5" />
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                  <div className="mt-3 h-[56px] overflow-hidden">
-                    <p className="text-sm font-bold text-gray-900 line-clamp-2 leading-snug">
-                      {locale === "km" && ebook.titleKm ? ebook.titleKm : ebook.title}
-                    </p>
-                    <p className="text-xs text-gray-400 truncate mt-0.5">{ebook.author?.name || " "}</p>
-                  </div>
-                </Link>
+                    </span>
+                    <CoverFrame book={cover} coverStyle={coverStyle} coverFrame={coverFrame} className="w-12 flex-shrink-0" />
+                    <span className="min-w-0 flex-1">
+                      <span className="line-clamp-2 text-sm font-semibold leading-snug text-gray-900 group-hover:underline underline-offset-2">{cover.title}</span>
+                      {cover.author && <span className="mt-0.5 block truncate text-xs text-gray-500">{cover.author.name}</span>}
+                      <span className="mt-1 flex items-center gap-3"><EbookTypeLabel ebook={ebook} /><RatingLabel value={ebook.avgRating} /></span>
+                    </span>
+                    <span className="flex-shrink-0 whitespace-nowrap text-xs tabular-nums text-gray-500">{ebook.views.toLocaleString()} {t("views")}</span>
+                  </Link>
+                </li>
               );
             })}
-          </div>
-          )}
+          </ol>
         </section>
       )}
 
       {/* ── Bookstore Banner (hidden on lg — shown in hero right panel there) ── */}
       {showHero && saleEnabled && (
-        <section className={`${cx} pt-4 pb-2 w-full lg:hidden`}>
+        <section className={`${cx} pt-12 w-full lg:hidden`}>
           <Link href={`/${locale}/shop`} className="block group">
             <div className="rounded-2xl overflow-hidden shadow-md hover:shadow-xl group-hover:-translate-y-0.5 transition-all duration-300 cursor-pointer">
               {/* Dark navy header */}
@@ -707,134 +569,49 @@ export default function EbooksClient({
       )}
 
       {/* ── Main catalog ──────────────────────────────────────────────────── */}
-      <main id="ebook-catalog" className={`${cx} py-6 min-h-[60vh]`}>
-
-        {/* Type filter pills */}
-        <div className="flex items-center gap-2 flex-wrap mb-4">
-          {TYPES.map((type) => (
-            <button
-              key={type}
-              onClick={() => setTypeFilter(type)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-all duration-150
-                ${typeFilter === type
-                  ? `${theme.filterActive} text-white border-transparent shadow-sm`
-                  : "bg-white text-gray-600 border-gray-200 hover:border-gray-300 hover:bg-gray-50"}`}
-            >
-              {type !== "ALL" && TYPE_META[type] && (
-                <span className="[&_svg]:w-3 [&_svg]:h-3">{TYPE_META[type].icon}</span>
-              )}
-              {type === "ALL" ? t("allTypes") : tLabel(TYPE_META[type]?.labelKey ?? type)}
+      <main id="ebook-catalog" className={`${cx} scroll-mt-14 pb-14 pt-12 min-h-[60vh] w-full`}>
+        <div id="ebook-catalog-top" className="mb-7 flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 className="text-2xl font-bold leading-tight text-gray-900">{hasFilters ? to("results") : t("allEbooks")}</h2>
+          {!loading && <span aria-live="polite" className="text-sm tabular-nums text-gray-500">{(total || ebooks.length).toLocaleString()}</span>}
+          {hasFilters && (
+            <button onClick={clearFilters}
+              className="ml-auto flex h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-gray-700 hover:underline underline-offset-4">
+              <X className="h-4 w-4" /> {to("clearFilters")}
             </button>
-          ))}
+          )}
         </div>
 
-        {/* Result count */}
-        <div className="flex items-center justify-between mb-5">
-          <p className="text-sm text-gray-500">
-            {total || ebooks.length} {tc("total").toLowerCase()}
-          </p>
-        </div>
-
-        {/* Grid */}
         {loading ? (
-          /* Skeleton — portrait cards */
-          <div className={`grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 ${fullWidth ? "xl:grid-cols-6 2xl:grid-cols-8" : ""}`}>
+          <div className={gridCols}>
             {Array.from({ length: 12 }).map((_, i) => (
               <div key={i} className="animate-pulse">
-                <div className="aspect-[2/3] rounded-xl bg-gray-200 mb-2" />
-                <div className="h-3 bg-gray-200 rounded w-3/4 mb-1" />
-                <div className="h-3 bg-gray-100 rounded w-1/2" />
+                <div className="aspect-[2/3] w-full rounded-l-[3px] rounded-r-lg bg-gray-200" />
+                <div className="mt-3 h-3.5 w-4/5 rounded bg-gray-200" />
+                <div className="mt-2 h-3 w-3/5 rounded bg-gray-200" />
               </div>
             ))}
           </div>
         ) : ebooks.length === 0 ? (
-          <div className="text-center py-20">
-            <BookMarked className="w-12 h-12 text-gray-300 mx-auto mb-3" />
-            <p className="text-gray-400 text-sm">{t("noEbooks")}</p>
+          <div className="rounded-xl border border-dashed border-gray-300 px-6 py-16 text-center">
+            <p className="text-base font-semibold text-gray-900">{hasFilters ? t("noEbooks") : t("emptyTitle")}</p>
+            {!hasFilters && <p className="mx-auto mt-1 max-w-md text-sm text-gray-500">{t("emptyHint")}</p>}
+            <div className="mt-5 flex flex-wrap justify-center gap-3">
+              {hasFilters && (
+                <button onClick={clearFilters} className={`h-11 rounded-lg px-5 text-sm font-semibold text-white transition-colors ${theme.btnPrimary}`}>
+                  {to("clearFilters")}
+                </button>
+              )}
+              <Link href={`/${locale}/discover`} className="flex h-11 items-center rounded-lg border border-gray-300 bg-white px-5 text-sm font-semibold text-gray-800 transition-colors hover:border-gray-500">
+                {t("browsePrinted")}
+              </Link>
+            </div>
           </div>
         ) : (
-          <div className={`grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 ${fullWidth ? "xl:grid-cols-6 2xl:grid-cols-8" : ""}`}>
-            {ebooks.map((ebook) => {
-              const meta = TYPE_META[ebook.ebookType];
-              const actionKey = ACTION_KEY[ebook.ebookType] ?? "read";
-
-              return (
-                <Link
-                  key={ebook.id}
-                  href={
-                    !ebook.isPublic && !ebook.fileUrl
-                      ? `/${locale}/member/login`
-                      : `/${locale}/ebooks/${ebook.id}`
-                  }
-                  className="group flex flex-col"
-                >
-                  {/* Portrait cover */}
-                  <div className="aspect-[2/3] rounded-xl overflow-hidden relative bg-gray-100 transition-all duration-200"
-                    style={coverFrame !== "none" ? coverFrameStyle(coverFrame) : undefined}>
-                    <EbookCover coverImage={ebook.coverImage} title={ebook.title} ebookType={ebook.ebookType} style={coverStyle} />
-
-                    {/* Hover overlay */}
-                    <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-all duration-200 flex items-center justify-center">
-                      <span className={`opacity-0 group-hover:opacity-100 transition-opacity duration-200 inline-flex items-center gap-1 text-xs font-semibold text-white bg-white/20 backdrop-blur-sm border border-white/30 px-3 py-1.5 rounded-full shadow ${
-                        !ebook.isPublic ? "bg-amber-500/80 border-amber-300/50" : ""
-                      }`}>
-                        {!ebook.isPublic
-                          ? <><Lock className="w-3 h-3" /> {t("loginToAccess")}</>
-                          : <>{meta && <span className="[&_svg]:w-3 [&_svg]:h-3">{meta.icon}</span>}{tLabel(actionKey)}</>
-                        }
-                      </span>
-                    </div>
-
-                    {/* Type badge — icon only */}
-                    {meta && (
-                      <span className={`absolute top-1.5 left-1.5 inline-flex items-center justify-center ${meta.bg} ${meta.color} p-1 rounded-full shadow-sm [&_svg]:w-3 [&_svg]:h-3`}>
-                        {meta.icon}
-                      </span>
-                    )}
-
-                    {/* Lock + views — top-right */}
-                    <div className="absolute top-1.5 right-1.5 flex flex-col items-end gap-1">
-                      {!ebook.isPublic && (
-                        <span className="inline-flex items-center bg-amber-500 text-white p-0.5 rounded-full shadow">
-                          <Lock className="w-2.5 h-2.5" />
-                        </span>
-                      )}
-                      <span className="inline-flex items-center gap-0.5 text-[10px] bg-black/35 text-white px-1.5 py-0.5 rounded-full">
-                        <Eye className="w-2.5 h-2.5" />{ebook.views}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Text below cover */}
-                  <div className="mt-2 flex-1 flex flex-col min-w-0">
-                    <p className="text-xs font-semibold text-gray-900 line-clamp-2 leading-snug group-hover:text-gray-600 transition-colors">
-                      {locale === "km" && ebook.titleKm ? ebook.titleKm : ebook.title}
-                    </p>
-                    {ebook.author && (
-                      <p className="text-[11px] text-gray-400 mt-0.5 truncate">{ebook.author.name}</p>
-                    )}
-                    {/* Avg rating */}
-                    {((ebook.avgRating) || (ebook.ratingCount ?? 0) > 0) && (
-                      <div className="mt-0.5">
-                        <StarDisplay avg={ebook.avgRating ?? null} count={ebook.ratingCount ?? 0} size="xs" />
-                      </div>
-                    )}
-                    {ebook.category && (
-                      <span className="mt-1 self-start text-[10px] bg-blue-50 text-blue-600 px-1.5 py-0.5 rounded-full truncate max-w-full">
-                        {ebook.category.name}
-                      </span>
-                    )}
-                    {/* Rate button */}
-                    <button
-                      onClick={(e) => { e.preventDefault(); setRatingTarget(ebook); }}
-                      className="mt-1.5 self-start text-[10px] text-amber-500 hover:text-amber-600 font-medium flex items-center gap-0.5 transition-colors"
-                    >
-                      ★ {trt("rateThisEbook")}
-                    </button>
-                  </div>
-                </Link>
-              );
-            })}
+          <div className={gridCols}>
+            {ebooks.map((ebook) => (
+              <EbookCard key={ebook.id} ebook={ebook} coverStyle={coverStyle} coverFrame={coverFrame}
+                signedIn={signedIn} onRate={() => setRatingTarget(ebook)} />
+            ))}
           </div>
         )}
 
@@ -843,7 +620,11 @@ export default function EbooksClient({
           pages > 1 && (
             <div className="mt-8">
               <Pagination page={page} pages={pages} total={total} limit={paginationLimit}
-                onPage={(p) => { setPage(p); fetchEbooks(p, false); }} />
+                onPage={(p) => {
+                  setPage(p); fetchEbooks(p, false);
+                  const el = document.getElementById("ebook-catalog-top");
+                  if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 72, behavior: "instant" });
+                }} />
             </div>
           )
         ) : (
@@ -865,14 +646,14 @@ export default function EbooksClient({
 
       {/* ── Rating modal ─────────────────────────────────────────────────── */}
       {ratingTarget && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50"
+        <div className="animate-modal-backdrop fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-[55]"
           onClick={() => setRatingTarget(null)}>
-          <div className="bg-white rounded-2xl max-w-sm w-full shadow-2xl overflow-hidden"
+          <div role="dialog" aria-modal="true" aria-label={ratingTarget.title} className="animate-modal-in bg-white rounded-2xl max-w-sm w-full shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}>
             {/* Header */}
             <div className="flex items-start justify-between p-5 pb-3">
               <div>
-                <h3 className="text-sm font-bold text-gray-900 leading-snug line-clamp-2">
+                <h3 className="text-lg font-bold text-gray-900 leading-snug line-clamp-2">
                   {locale === "km" && ratingTarget.titleKm ? ratingTarget.titleKm : ratingTarget.title}
                 </h3>
                 {ratingTarget.author && (
@@ -890,7 +671,7 @@ export default function EbooksClient({
                   )}
                 </div>
               </div>
-              <button onClick={() => setRatingTarget(null)} className="text-gray-400 hover:text-gray-600 ml-2 flex-shrink-0">
+              <button onClick={() => setRatingTarget(null)} aria-label={tc("close")} className="ml-2 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-600 transition-colors hover:bg-gray-200">
                 <X className="w-4 h-4" />
               </button>
             </div>

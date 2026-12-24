@@ -1,141 +1,100 @@
 "use client";
 
-import { ExternalLink, Music, Download } from "lucide-react";
+import { Download, ExternalLink, Loader2 } from "lucide-react";
 import dynamic from "next/dynamic";
+import { useTranslations } from "next-intl";
+import { CoverFrame } from "@/components/discover/BookCard";
+import { ReaderBar, readerVars } from "@/components/shared/ReaderShell";
 
 // Lazy-load the heavy PDF reader (pdf.js) only when needed
 const PdfReader = dynamic(() => import("@/components/shared/PdfReader"), {
   ssr: false,
   loading: () => (
-    <div className="h-[calc(100vh-52px)] flex items-center justify-center bg-gray-950">
-      <div className="flex flex-col items-center gap-3 text-white/50">
-        <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
-        <span className="text-sm">Loading reader…</span>
-      </div>
+    <div className="flex h-dvh items-center justify-center bg-gray-100 text-gray-500">
+      <Loader2 className="h-7 w-7 animate-spin" />
     </div>
   ),
 });
 
 interface EbookViewerProps {
-  type:  string;
-  url:   string;
+  id: string;
+  type: string;
+  url: string;
   title: string;
+  author?: string;
+  coverImage?: string | null;
+  membersOnly?: boolean;
+  backHref: string;
+  /** Set when the visitor may open the file outside the reader. */
+  originalUrl?: string;
 }
 
-export default function EbookViewer({ type, url, title }: EbookViewerProps) {
+export default function EbookViewer({ id, type, url, title, author, coverImage, membersOnly, backHref, originalUrl }: EbookViewerProps) {
+  const t = useTranslations("reader");
+  const bar = { title, author, membersOnly, backHref };
 
-  // ── PDF ────────────────────────────────────────────────────────
-  if (type === "PDF") {
-    return <PdfReader url={url} title={title} downloadUrl={url} />;
-  }
+  if (type === "PDF") return <PdfReader bookId={id} url={url} originalUrl={originalUrl} {...bar} />;
 
-  // ── EPUB ───────────────────────────────────────────────────────
-  if (type === "EPUB") {
-    return (
-      <div className="h-[calc(100vh-52px)] flex items-center justify-center bg-gray-800">
-        <div className="text-center max-w-sm">
-          <div className="w-20 h-20 bg-blue-900/40 rounded-2xl flex items-center justify-center mx-auto mb-5">
-            <svg className="w-10 h-10 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
-                d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.966 8.966 0 00-6 2.292m0-14.25v14.25" />
-            </svg>
-          </div>
-          <h2 className="text-white font-semibold mb-2">{title}</h2>
-          <p className="text-white/50 text-sm mb-6">
-            EPUB files open best in a dedicated reader app.
-          </p>
-          <div className="flex flex-col gap-3">
-            <a href={url} download
-              className="flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-500 text-white px-5 py-2.5 rounded-lg text-sm font-medium transition-colors">
-              <Download className="w-4 h-4" />
-              Download EPUB
-            </a>
-            <a href={`https://www.kindle.com/send-to-kindle`} target="_blank" rel="noopener noreferrer"
-              className="flex items-center justify-center gap-2 bg-white/10 hover:bg-white/20 text-white px-5 py-2.5 rounded-lg text-sm transition-colors">
-              <ExternalLink className="w-4 h-4" />
-              Open in Kindle / reader
-            </a>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const button = "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold transition-opacity hover:opacity-85";
+  const cover = (
+    <div className="mx-auto mb-7 w-40 sm:w-48">
+      <CoverFrame book={{ title, coverImage, author: author ? { name: author } : null }} coverStyle="spine" coverFrame="shadow" />
+    </div>
+  );
 
-  // ── VIDEO ──────────────────────────────────────────────────────
+  let content: React.ReactNode;
   if (type === "VIDEO") {
-    // Detect YouTube / Vimeo and convert to embed URL
-    let embedUrl = url;
-    const ytMatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
-    if (ytMatch) {
-      embedUrl = `https://www.youtube.com/embed/${ytMatch[1]}?autoplay=0&rel=0`;
-    }
-    const vimeoMatch = url.match(/vimeo\.com\/(\d+)/);
-    if (vimeoMatch) {
-      embedUrl = `https://player.vimeo.com/video/${vimeoMatch[1]}`;
-    }
-
-    const isDirectVideo = /\.(mp4|webm|ogg)(\?.*)?$/i.test(url);
-
-    return (
-      <div className="h-[calc(100vh-52px)] flex items-center justify-center bg-black">
-        {isDirectVideo ? (
-          <video controls autoPlay className="max-h-full max-w-full">
-            <source src={url} />
-            Your browser does not support video.
-          </video>
-        ) : (
-          <iframe
-            src={embedUrl}
-            title={title}
-            className="w-full h-full max-w-5xl mx-auto"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowFullScreen
-          />
-        )}
-      </div>
+    // YouTube and Vimeo pages only play inside a frame through their embed addresses
+    const yt    = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+    const vimeo = url.match(/vimeo\.com\/(\d+)/);
+    const embed = yt ? `https://www.youtube.com/embed/${yt[1]}?autoplay=0&rel=0` : vimeo ? `https://player.vimeo.com/video/${vimeo[1]}` : url;
+    content = /\.(mp4|webm|ogg)(\?.*)?$/i.test(url) ? (
+      <video controls className="max-h-[calc(100dvh-6rem)] max-w-full rounded-lg"><source src={url} />{t("noVideo")}</video>
+    ) : (
+      <iframe src={embed} title={title} allowFullScreen className="aspect-video max-h-[calc(100dvh-6rem)] w-full max-w-5xl rounded-lg bg-black"
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" />
     );
-  }
-
-  // ── AUDIO ──────────────────────────────────────────────────────
-  if (type === "AUDIO") {
-    return (
-      <div className="h-[calc(100vh-52px)] flex items-center justify-center bg-gray-800">
-        <div className="text-center max-w-md w-full px-6">
-          <div className="w-24 h-24 bg-emerald-900/40 rounded-full flex items-center justify-center mx-auto mb-6 animate-pulse">
-            <Music className="w-12 h-12 text-emerald-400" />
-          </div>
-          <h2 className="text-white font-semibold text-lg mb-6">{title}</h2>
-          <audio controls autoPlay className="w-full accent-emerald-500">
-            <source src={url} />
-            Your browser does not support audio.
-          </audio>
-          <a href={url} download
-            className="inline-flex items-center gap-2 mt-5 text-xs text-white/40 hover:text-white transition-colors">
-            <Download className="w-3.5 h-3.5" />
-            Download audio
-          </a>
-        </div>
-      </div>
-    );
-  }
-
-  // ── EXTERNAL LINK ──────────────────────────────────────────────
-  return (
-    <div className="h-[calc(100vh-52px)] flex items-center justify-center bg-gray-800">
-      <div className="text-center max-w-sm">
-        <div className="w-20 h-20 bg-gray-700 rounded-2xl flex items-center justify-center mx-auto mb-5">
-          <ExternalLink className="w-10 h-10 text-gray-400" />
-        </div>
-        <h2 className="text-white font-semibold mb-2">{title}</h2>
-        <p className="text-white/50 text-sm mb-6">
-          This resource is hosted on an external site.
-        </p>
-        <a href={url} target="_blank" rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-white px-5 py-2.5 rounded-lg text-sm font-medium transition-colors">
-          <ExternalLink className="w-4 h-4" />
-          Open External Link
+  } else if (type === "AUDIO") {
+    content = (
+      <div className="w-full max-w-md text-center">
+        {cover}
+        <h2 className="text-xl font-bold leading-snug">{title}</h2>
+        {author && <p className="mt-1 text-sm text-[var(--r-muted)]">{author}</p>}
+        <audio controls className="mt-6 w-full"><source src={url} />{t("noAudio")}</audio>
+        <a href={url} download className="mt-4 inline-flex h-11 items-center gap-2 text-sm text-[var(--r-muted)] underline-offset-4 hover:underline">
+          <Download className="h-4 w-4" />{t("downloadAudio")}
         </a>
       </div>
+    );
+  } else {
+    const epub = type === "EPUB";
+    content = (
+      <div className="w-full max-w-md text-center">
+        {cover}
+        <h2 className="text-xl font-bold leading-snug">{title}</h2>
+        <p className="mt-2 text-sm leading-relaxed text-[var(--r-muted)]">{epub ? t("epubHint") : t("linkHint")}</p>
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          {epub ? (
+            <>
+              <a href={url} download className={`${button} bg-[var(--r-ink)] text-[var(--r-bar)]`}><Download className="h-4 w-4" />{t("downloadEpub")}</a>
+              <a href="https://www.amazon.com/sendtokindle" target="_blank" rel="noopener noreferrer" className={`${button} border border-[var(--r-line)]`}>
+                <ExternalLink className="h-4 w-4" />{t("sendToKindle")}
+              </a>
+            </>
+          ) : (
+            <a href={url} target="_blank" rel="noopener noreferrer" className={`${button} bg-[var(--r-ink)] text-[var(--r-bar)]`}>
+              <ExternalLink className="h-4 w-4" />{t("openLink")}
+            </a>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={readerVars(type === "VIDEO" ? "night" : "light")} className="flex min-h-dvh flex-col bg-[var(--r-bg)] text-[var(--r-ink)]">
+      <ReaderBar {...bar} />
+      <main className="flex flex-1 items-center justify-center p-5">{content}</main>
     </div>
   );
 }

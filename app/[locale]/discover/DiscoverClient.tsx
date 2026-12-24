@@ -9,15 +9,17 @@ import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import {
   Search, BookOpen, BookMarked, ChevronLeft, ChevronRight,
-  ShoppingCart, CheckCircle, X, Star, PlusCircle, Send, Loader2,
-  Flame, ShoppingBag, ArrowRight, Share2,
+  ShoppingCart, CheckCircle, X, PlusCircle, Send, Loader2,
+  ShoppingBag, ArrowRight, Share2, Clock, Ban,
 } from "lucide-react";
 import MemberHeader from "@/components/shared/MemberHeader";
 import Pagination from "@/components/shared/Pagination";
 import BookSearchChat from "@/components/BookSearchChat";
 import SimilarBooks from "@/components/SimilarBooks";
 import { StarDisplay, StarInput } from "@/components/shared/StarRating";
-import { BookCover, type BookCoverStyle, type BookCoverFrame, coverFrameStyle } from "@/components/BookCover";
+import type { BookCoverStyle, BookCoverFrame } from "@/components/BookCover";
+import BookCard, { AvailabilityLabel, CoverFrame, RatingLabel } from "@/components/discover/BookCard";
+import { shortCategoryLabel } from "@/lib/category-label";
 import { getOpacTheme } from "@/lib/opac-theme";
 import { useLibraryName } from "@/context/library-name";
 import { useLibraryLogo } from "@/context/library-logo";
@@ -151,7 +153,7 @@ export default function DiscoverClient({
     totalCopies: number; availableNow: number; borrowed: number;
     inQueue: number; onHoldShelf: number; canReserve: boolean;
     queueFull: boolean; nextPosition: number; queueCapacity: number;
-  } | null>(null);
+  } | false | null>(null); // null: loading, false: not known (the queue is only shown to signed-in visitors)
   const [basket,            setBasket]             = useState<Set<string>>(new Set());
   const [reserving,         setReserving]          = useState<string | null>(null);
   const [toast,             setToast]              = useState<string | null>(null);
@@ -178,8 +180,12 @@ export default function DiscoverClient({
   const [ratingLoading, setRatingLoading] = useState(false);
   const [ratingToast,   setRatingToast]   = useState<string | null>(null);
 
-  const autoplay = useRef(Autoplay({ delay: 4000, stopOnInteraction: false }));
-  const [emblaRef, emblaApi] = useEmblaCarousel({ loop: true }, [autoplay.current]);
+  const autoplay = useRef(Autoplay({
+    delay: 5000, stopOnInteraction: false, stopOnMouseEnter: true, stopOnFocusIn: true,
+    breakpoints: { "(prefers-reduced-motion: reduce)": { active: false } },
+  }));
+  const [emblaRef, emblaApi] = useEmblaCarousel({ loop: true, align: "start" }, [autoplay.current]);
+  const [allCategoriesShown, setAllCategoriesShown] = useState(false);
 
   /* ── Effects ── */
   useEffect(() => {
@@ -276,8 +282,8 @@ export default function DiscoverClient({
     let cancelled = false;
     fetch(`/api/books/${selected.id}/availability`)
       .then((r) => r.ok ? r.json() : null)
-      .then((d) => { if (!cancelled) setAvailability(d); })
-      .catch(() => { if (!cancelled) setAvailability(null); });
+      .then((d) => { if (!cancelled) setAvailability(d ?? false); })
+      .catch(() => { if (!cancelled) setAvailability(false); });
     return () => { cancelled = true; };
   }, [selected]);
 
@@ -396,12 +402,31 @@ export default function DiscoverClient({
   /* ── Computed ── */
   const heroBooks    = newArrivals.length > 0 ? newArrivals : (sectionsLoading ? [] : books.slice(0, 8));
   const showSections = !query && !categoryId && !materialType && !audienceLevel && !availableOnly;
-  const isStaff      = (session?.user as { role?: string })?.role && (session?.user as { role?: string })?.role !== "MEMBER";
+  const hasFilters   = !!(query || categoryId || materialType || audienceLevel || availableOnly);
+  // Real covers first: they make the better display
+  const displayBooks = [...mostBorrowed].sort((a, b) => Number(!!b.coverImage) - Number(!!a.coverImage)).slice(0, 3);
+  // The chosen category stays visible even when the list is folded
+  const FOLDED = 8;
+  const visibleCategories = allCategoriesShown
+    ? categories
+    : categories.filter((c, i) => i < FOLDED || c.id === categoryId);
+
+  function clearFilters() {
+    setQuery(""); setCategoryId(""); setMaterialType(""); setAudienceLevel(""); setAvailableOnly(false);
+  }
+  function scrollToCatalog() {
+    document.getElementById("catalog")?.scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
+  }
+
+  const queueClosed = !!availability && availability.queueFull && availability.availableNow === 0;
 
   /* ── Render ── */
   return (
     <>
-    <div className={`min-h-screen opac-font-root ${pageBg === "white" ? "bg-white" : pageBg === "dark" ? "bg-slate-950 page-dark" : "bg-gray-200"}`}>
+    <div className={`min-h-screen opac-font-root ${pageBg === "white" ? "bg-white" : pageBg === "dark" ? "bg-slate-950 page-dark" : "bg-gray-200"}`}
+      style={{ "--opac-accent": theme.accentHex } as React.CSSProperties}>
       <FontLoader
         fonts={pageFontEn !== "default" || pageFontKm !== "default"
           ? { en: pageFontEn, km: pageFontKm }
@@ -458,61 +483,63 @@ export default function DiscoverClient({
       </nav>
 
         {/* ── Hero ── */}
-        <header className="text-white px-4 py-8 overflow-hidden relative" style={{ background: 'var(--m-hero-bg)' }}>
-          <div className="absolute inset-0 pointer-events-none"
-            style={{ backgroundImage: "radial-gradient(circle, rgba(255,255,255,0.055) 1px, transparent 1px)", backgroundSize: "28px 28px" }} />
-          <div className={`absolute -top-10 right-1/3 w-80 h-80 ${theme.heroGlow1} rounded-full blur-3xl pointer-events-none`} />
-          <div className={`absolute bottom-0 right-0 w-64 h-64 ${theme.heroGlow2} rounded-full blur-3xl pointer-events-none`} />
+        <header className="text-white overflow-hidden relative" style={{ background: 'var(--m-hero-bg)' }}>
+          <div className={`${cx} relative`}>
+            <div className="flex items-center gap-10">
+              <div className="flex-1 min-w-0 py-10 sm:py-14">
+                <h1 className="text-3xl sm:text-4xl lg:text-[2.75rem] font-bold leading-tight text-balance mb-2">{t("heroTitle")}</h1>
+                <p className="text-white/75 text-base mb-6">{t("heroSubtitle")}</p>
 
-          <div className={`${fullWidth ? "w-full" : "max-w-6xl mx-auto"} relative`}>
-            <div className="flex items-center gap-6">
-              <div className="flex-1 min-w-0">
-                <h1 className="text-2xl sm:text-3xl font-bold leading-tight mb-1">{t("heroTitle")}</h1>
-                <p className="text-white/60 text-sm mb-5">{t("heroSubtitle")}</p>
-
-                {/* Auto-search bar */}
-                <div className="max-w-2xl">
-                  <div className="flex items-stretch bg-white rounded-2xl shadow-xl ring-2 ring-white/15 focus-within:ring-white/35 transition-all duration-200 overflow-hidden">
-                    {/* Input section */}
-                    <div className="relative flex-1 min-w-0 flex items-center">
-                      <div className="absolute left-4 pointer-events-none text-gray-400">
-                        {loading
-                          ? <Loader2 className="w-4 h-4 animate-spin" />
-                          : <Search className="w-4 h-4" />
-                        }
-                      </div>
-                      <input
-                        id="search-input"
-                        type="text"
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === "Enter") setDebouncedQuery(query); }}
-                        placeholder={t("searchPlaceholder")}
-                        className="w-full pl-11 pr-8 py-3.5 text-gray-900 text-sm focus:outline-none bg-transparent"
-                      />
-                      {query && (
-                        <button
-                          onClick={() => { setQuery(""); setDebouncedQuery(""); }}
-                          className="absolute right-2 p-1 rounded-full text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                    {/* Category select */}
-                    <div className="border-l border-gray-200 flex-shrink-0 flex items-center">
-                      <select
-                        value={categoryId}
-                        onChange={(e) => setCategoryId(e.target.value)}
-                        className="h-full px-3 text-sm text-gray-600 bg-white focus:outline-none cursor-pointer min-w-[130px] max-w-[160px] sm:max-w-[200px]"
-                      >
-                        <option value="">{t("allCategories")}</option>
-                        {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      </select>
-                    </div>
-                  </div>
+                {/* Search — filters as you type */}
+                <div className="opac-ring relative flex max-w-2xl items-center rounded-xl bg-white shadow-lg">
+                  <span className="pointer-events-none absolute left-4 text-gray-500">
+                    {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Search className="h-5 w-5" />}
+                  </span>
+                  <input
+                    id="search-input"
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") { setDebouncedQuery(query); scrollToCatalog(); } }}
+                    placeholder={t("searchPlaceholder")}
+                    aria-label={t("searchPlaceholder")}
+                    className="h-14 w-full rounded-xl bg-transparent pl-12 pr-12 text-base text-gray-900 placeholder:text-gray-500 focus:outline-none"
+                  />
+                  {query && (
+                    <button
+                      onClick={() => { setQuery(""); setDebouncedQuery(""); }}
+                      aria-label={t("clearFilters")}
+                      className="absolute right-2 flex h-10 w-10 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-800 transition-colors"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
                 </div>
 
+                {/* Browse by category — scrolls sideways on phones, wraps on larger screens */}
+                {categories.length > 0 && (
+                  <div role="group" aria-label={t("category")}
+                    className="scrollbar-hide -mx-4 mt-5 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:max-w-3xl sm:flex-wrap sm:overflow-visible sm:px-0">
+                    {visibleCategories.map((c) => {
+                      const on = c.id === categoryId;
+                      return (
+                        <button key={c.id} title={c.name} aria-pressed={on}
+                          onClick={() => setCategoryId(on ? "" : c.id)}
+                          className={`flex h-9 flex-shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-sm font-medium transition-colors
+                            ${on ? "bg-white text-slate-900" : "bg-white/12 text-white hover:bg-white/25"}`}>
+                          {shortCategoryLabel(c.name, locale)}
+                          {on && <X aria-hidden className="h-3.5 w-3.5" />}
+                        </button>
+                      );
+                    })}
+                    {categories.length > FOLDED && (
+                      <button onClick={() => setAllCategoriesShown((v) => !v)} aria-expanded={allCategoriesShown}
+                        className="h-9 flex-shrink-0 whitespace-nowrap rounded-full px-3 text-sm font-medium text-white/80 underline underline-offset-4 hover:text-white">
+                        {allCategoriesShown ? t("showLess") : t("moreCategories", { count: categories.length - visibleCategories.length })}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Hero right panel — bookstore card or decorative SVG (value known from SSR) */}
@@ -579,100 +606,68 @@ export default function DiscoverClient({
 
                   </div>
                 </Link>
+              ) : displayBooks.length === 3 ? (
+                /* The library's three most borrowed books, standing on the edge of the page */
+                <div className="hidden lg:flex flex-shrink-0 self-end items-end animate-fade-in pr-2" aria-hidden>
+                  {displayBooks.map((book, i) => (
+                    <button key={book.id} type="button" tabIndex={-1} onClick={() => setSelected(book)}
+                      className={`group block cursor-pointer transition-transform duration-300 hover:-translate-y-2
+                        ${["w-32 -mr-4 -rotate-6 translate-y-5", "z-10 w-44 translate-y-3", "w-32 -ml-4 rotate-6 translate-y-5"][i]}`}>
+                      <CoverFrame book={book} coverStyle={coverStyle} coverFrame="shadow" />
+                    </button>
+                  ))}
+                </div>
+              ) : sectionsLoading ? (
+                <div className="hidden w-[25.5rem] flex-shrink-0 lg:block" aria-hidden /> /* holds the space so nothing shifts */
               ) : null}
             </div>
           </div>
         </header>
 
-        {/* ── New Arrivals carousel ── */}
-        {/* ══════════════════════════════════════════════════════════
-            NEW ARRIVALS — bigger cards, 4 cols max, Embla carousel
-        ══════════════════════════════════════════════════════════ */}
+        {/* ── New arrivals ── */}
+        {showSections && sectionsLoading && (
+          <section aria-hidden className={`${cx} pt-12 w-full animate-pulse`}>
+            <div className="mb-6 h-14 w-48 rounded bg-gray-200" />
+            <div className="flex gap-5 overflow-hidden">
+              {Array.from({ length: fullWidth ? 10 : 6 }).map((_, i) => (
+                <div key={i} className={`flex-shrink-0 w-[42%] sm:w-[31%] md:w-[23%] lg:w-[calc(16.666%-1.05rem)] ${fullWidth ? "xl:w-[calc(12.5%-1.1rem)]" : ""}`}>
+                  <div className="aspect-[2/3] rounded-l-[3px] rounded-r-lg bg-gray-200" />
+                  <div className="mt-3 h-14 w-4/5 rounded bg-gray-200" />
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
         {showSections && heroBooks.length > 0 && (
-          <section id="new-arrivals" className={`${cx} pt-10 pb-2 w-full`}>
-
-            {/* Header */}
-            <div className="flex items-center justify-between mb-6">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-yellow-400 to-amber-500
-                  flex items-center justify-center shadow-md shadow-amber-200 flex-shrink-0">
-                  <Star className="w-5 h-5 text-white fill-white" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-extrabold text-gray-900 leading-tight tracking-tight">
-                    {t("newArrivals")}
-                  </h2>
-                  <p className="text-sm text-gray-400 mt-0.5">{t("freshlyAddedSubtitle", { count: heroBooks.length })}</p>
-                </div>
+          <section id="new-arrivals" className={`${cx} pt-12 w-full`}>
+            <div className="mb-6 flex items-end justify-between gap-4">
+              <div>
+                <h2 className="text-2xl font-bold leading-tight text-gray-900">{t("newArrivals")}</h2>
+                <p className="mt-1 text-sm text-gray-500">{t("freshlyAddedSubtitle", { count: heroBooks.length })}</p>
               </div>
-
-              <div className="flex items-center gap-2.5">
-                <button
-                  onClick={() => document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" })}
-                  className="hidden sm:flex items-center gap-1.5 text-sm font-semibold text-gray-600
-                    hover:text-gray-900 px-4 py-2 rounded-xl border border-gray-200
-                    hover:border-gray-300 hover:bg-gray-50 transition-all duration-150">
-                  {t("viewAll")} <ChevronRight className="w-3.5 h-3.5" />
+              <div className="flex flex-shrink-0 items-center gap-2">
+                <button onClick={() => { setSortBy("newest"); scrollToCatalog(); }}
+                  className="hidden h-10 items-center gap-1 rounded-lg px-3 text-sm font-semibold text-gray-700 hover:underline underline-offset-4 sm:flex">
+                  {t("viewAll")} <ChevronRight className="h-4 w-4" />
                 </button>
-                {/* Arrow pair */}
-                <div className="flex items-center gap-1">
-                  <button onClick={() => emblaApi?.scrollPrev()}
-                    className="w-9 h-9 rounded-xl bg-white border border-gray-200 shadow-sm
-                      flex items-center justify-center text-gray-600
-                      hover:bg-gray-900 hover:text-white hover:border-gray-900 hover:shadow-md
-                      active:scale-95 transition-all duration-150">
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <button onClick={() => emblaApi?.scrollNext()}
-                    className="w-9 h-9 rounded-xl bg-white border border-gray-200 shadow-sm
-                      flex items-center justify-center text-gray-600
-                      hover:bg-gray-900 hover:text-white hover:border-gray-900 hover:shadow-md
-                      active:scale-95 transition-all duration-150">
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
+                <button onClick={() => emblaApi?.scrollPrev()} aria-label={t("previous")}
+                  className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 bg-white text-gray-700 transition-colors hover:border-gray-500">
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <button onClick={() => emblaApi?.scrollNext()} aria-label={t("next")}
+                  className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 bg-white text-gray-700 transition-colors hover:border-gray-500">
+                  <ChevronRight className="h-4 w-4" />
+                </button>
               </div>
             </div>
 
-            <div ref={emblaRef} className="overflow-hidden py-3 -my-3 px-4 -mx-4">
-              <div className="flex -ml-5">
+            {/* Vertical padding leaves room for shadows and the hover lift inside overflow-hidden */}
+            <div ref={emblaRef} className="-mx-3 -my-4 overflow-hidden px-3 py-4">
+              <div className="-ml-5 flex">
                 {heroBooks.map((book) => (
                   <div key={book.id}
-                    className={`flex-[0_0_calc(50%+10px)] sm:flex-[0_0_calc(33.333%+7px)] md:flex-[0_0_calc(25%+5px)] lg:flex-[0_0_calc(20%+4px)] ${fullWidth ? "lg:flex-[0_0_calc(16.666%+3px)] xl:flex-[0_0_calc(14.285%+3px)] 2xl:flex-[0_0_calc(11.111%+2px)]" : ""} min-w-0 pl-5 flex flex-col`}>
-                    <button className="w-full text-left group flex flex-col" onClick={() => setSelected(book)}>
-                      {/* Cover */}
-                      <div className="w-full aspect-[2/3] rounded-2xl overflow-hidden
-                        group-hover:-translate-y-2
-                        transition-all duration-300 bg-gray-100 flex-shrink-0 relative"
-                        style={coverFrame !== "none" ? coverFrameStyle(coverFrame) : undefined}>
-                        <BookCover coverImage={book.coverImage} title={book.title} author={book.author?.name} style={coverStyle} />
-
-                        {/* Availability dot — top right only */}
-                        <div className={`absolute top-2.5 right-2.5 w-3 h-3 rounded-full border-2 border-white shadow
-                          ${book.availableCopies > 0 ? "bg-emerald-400" : "bg-red-400"}`} />
-
-                        {/* Bottom bar — NEW badge + rating, no top-left overlap */}
-                        <div className="absolute bottom-0 left-0 right-0 flex items-center gap-1.5 px-2 py-1.5
-                          bg-gradient-to-t from-black/75 via-black/40 to-transparent">
-                          <span className="flex-shrink-0 bg-yellow-400 text-gray-900 text-[10px] font-extrabold
-                            px-1.5 py-0.5 rounded tracking-wide uppercase leading-none">
-                            {t("newBadge")}
-                          </span>
-                          {(book.avgRating || (book.ratingCount ?? 0) > 0) && (
-                            <span className="ml-auto flex items-center gap-0.5 text-[11px] font-semibold text-white">
-                              <span className="text-amber-400">★</span>
-                              {book.avgRating?.toFixed(1)}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Text */}
-                      <div className="mt-3 h-[56px] overflow-hidden">
-                        <p className="text-sm font-bold text-gray-900 line-clamp-2 leading-snug">{book.title}</p>
-                        <p className="text-xs text-gray-400 truncate mt-0.5">{allAuthors(book) || " "}</p>
-                      </div>
-                    </button>
+                    className={`min-w-0 flex-[0_0_46%] pl-5 sm:flex-[0_0_33.333%] md:flex-[0_0_25%] lg:flex-[0_0_16.666%] ${fullWidth ? "xl:flex-[0_0_12.5%] 2xl:flex-[0_0_10%]" : ""}`}>
+                    <BookCard book={book} authors={allAuthors(book)} coverStyle={coverStyle} coverFrame={coverFrame} onOpen={() => setSelected(book)} />
                   </div>
                 ))}
               </div>
@@ -680,96 +675,46 @@ export default function DiscoverClient({
           </section>
         )}
 
-        {/* ══════════════════════════════════════════════════════════
-            MOST BORROWED — ranked cards with rank numbers
-        ══════════════════════════════════════════════════════════ */}
+        {/* ── Most borrowed — a ranked list, numbers first ── */}
         {showSections && mostBorrowed.length > 0 && (
-          <section id="most-borrowed" className={`${cx} pt-8 pb-2 w-full`}>
-
-            {/* Header */}
-            <div className="flex items-center justify-between mb-6">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-orange-400 to-red-500
-                  flex items-center justify-center shadow-md shadow-orange-200 flex-shrink-0">
-                  <Flame className="w-5 h-5 text-white" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-extrabold text-gray-900 leading-tight tracking-tight">
-                    {t("mostBorrowed")}
-                  </h2>
-                  <p className="text-sm text-gray-400 mt-0.5">{t("trendingSubtitle")}</p>
-                </div>
+          <section id="most-borrowed" className={`${cx} pt-14 w-full`}>
+            <div className="mb-5 flex items-end justify-between gap-4">
+              <div>
+                <h2 className="text-2xl font-bold leading-tight text-gray-900">{t("mostBorrowed")}</h2>
+                <p className="mt-1 text-sm text-gray-500">{t("trendingSubtitle")}</p>
               </div>
-              <button
-                onClick={() => document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" })}
-                className="flex items-center gap-1.5 text-sm font-semibold text-gray-600
-                  hover:text-gray-900 px-4 py-2 rounded-xl border border-gray-200
-                  hover:border-gray-300 hover:bg-gray-50 transition-all duration-150">
-                View all <ChevronRight className="w-3.5 h-3.5" />
+              <button onClick={() => { setSortBy("popular"); scrollToCatalog(); }}
+                className="-mr-2 flex h-10 flex-shrink-0 items-center gap-1 rounded-lg px-3 text-sm font-semibold text-gray-700 hover:underline underline-offset-4">
+                {t("viewAll")} <ChevronRight className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="flex gap-5 overflow-x-auto pt-3 -mt-3 pb-4 scrollbar-hide">
+            <ol className="grid gap-x-10 border-t border-gray-200 md:grid-flow-col md:grid-cols-2 md:grid-rows-4">
               {mostBorrowed.map((book, idx) => (
-                <button key={book.id} onClick={() => setSelected(book)}
-                  className={`flex-shrink-0 w-[calc(50%-10px)] sm:w-[calc(33.333%-14px)] md:w-[calc(25%-15px)] lg:w-[calc(20%-16px)] ${fullWidth ? "lg:w-[calc(16.666%-17px)] xl:w-[calc(14.285%-17px)] 2xl:w-[calc(11.111%-18px)]" : ""} text-left group flex flex-col`}>
-
-                  {/* Cover */}
-                  <div className="w-full aspect-[2/3] rounded-2xl overflow-hidden relative
-                    group-hover:-translate-y-2
-                    transition-all duration-300 bg-gray-100 flex-shrink-0"
-                    style={coverFrame !== "none" ? coverFrameStyle(coverFrame) : undefined}>
-                    <BookCover coverImage={book.coverImage} title={book.title} author={book.author?.name} style={coverStyle} />
-
-                    {/* Availability dot — top right, safe for all styles */}
-                    <div className={`absolute top-2.5 right-2.5 w-3 h-3 rounded-full border-2 border-white shadow
-                      ${book.availableCopies > 0 ? "bg-emerald-400" : "bg-red-400"}`} />
-
-                    {/* Bottom bar — rank + borrow count + rating in one strip */}
-                    <div className="absolute bottom-0 left-0 right-0 flex items-center gap-1.5 px-2 py-1.5
-                      bg-gradient-to-t from-black/75 via-black/40 to-transparent">
-                      {/* Rank pill */}
-                      <span className={`flex-shrink-0 min-w-[22px] h-[22px] px-1 rounded-md flex items-center justify-center
-                        text-[11px] font-extrabold leading-none
-                        ${idx === 0 ? "bg-yellow-400 text-gray-900"
-                          : idx === 1 ? "bg-slate-300 text-gray-700"
-                          : idx === 2 ? "bg-amber-600 text-white"
-                          : "bg-white/20 text-white"}`}>
-                        {idx + 1}
-                      </span>
-                      {/* Borrow count */}
-                      {(book._count?.loans ?? 0) > 0 && (
-                        <span className="flex items-center gap-0.5 text-white text-[11px] font-semibold">
-                          <Flame className="w-3 h-3 text-orange-400 flex-shrink-0" />
-                          {book._count!.loans > 999
-                            ? `${(book._count!.loans / 1000).toFixed(1)}k`
-                            : book._count!.loans}
-                        </span>
-                      )}
-                      {/* Rating — pushed right */}
-                      {(book.avgRating || (book.ratingCount ?? 0) > 0) && (
-                        <span className="ml-auto flex items-center gap-0.5 text-[11px] font-semibold text-white">
-                          <span className="text-amber-400">★</span>
-                          {book.avgRating?.toFixed(1)}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Text */}
-                  <div className="mt-3 h-[56px] overflow-hidden">
-                    <p className="text-sm font-bold text-gray-900 line-clamp-2 leading-snug">{book.title}</p>
-                    <p className="text-xs text-gray-400 truncate mt-0.5">{allAuthors(book) || " "}</p>
-                  </div>
-                </button>
+                <li key={book.id} className="min-w-0 border-b border-gray-200">
+                  <button onClick={() => setSelected(book)} className="group flex w-full cursor-pointer items-center gap-4 py-3 text-left">
+                    <span className={`w-8 flex-shrink-0 text-center text-2xl font-bold tabular-nums ${idx < 3 ? "text-gray-900" : "text-gray-400"}`}>
+                      {idx + 1}
+                    </span>
+                    <CoverFrame book={book} coverStyle={coverStyle} coverFrame={coverFrame} className="w-12 flex-shrink-0" />
+                    <span className="min-w-0 flex-1">
+                      <span className="line-clamp-2 text-sm font-semibold leading-snug text-gray-900 group-hover:underline underline-offset-2">{book.title}</span>
+                      {allAuthors(book) && <span className="mt-0.5 block truncate text-xs text-gray-500">{allAuthors(book)}</span>}
+                      <span className="mt-1 flex items-center gap-3"><AvailabilityLabel book={book} /><RatingLabel value={book.avgRating} /></span>
+                    </span>
+                    {(book._count?.loans ?? 0) > 0 && (
+                      <span className="flex-shrink-0 whitespace-nowrap text-xs text-gray-500">{t("timesBorrowed", { count: book._count!.loans })}</span>
+                    )}
+                  </button>
+                </li>
               ))}
-            </div>
+            </ol>
           </section>
         )}
 
         {/* ── Bookstore Banner (hidden on xl — shown in hero right panel there) ── */}
         {showSections && saleEnabled && (
-          <section className={`${cx} pt-4 pb-2 w-full xl:hidden`}>
+          <section className={`${cx} pt-12 w-full xl:hidden`}>
             <Link href={`/${locale}/shop`} className="block group">
               <div className="rounded-2xl overflow-hidden shadow-md hover:shadow-xl group-hover:-translate-y-0.5 transition-all duration-300 cursor-pointer">
 
@@ -782,7 +727,7 @@ export default function DiscoverClient({
                     <span className="font-black text-white text-base tracking-tight">BOOK</span>
                     <span className="text-white/40 font-light text-base tracking-[0.18em]">store</span>
                   </div>
-                  <span className="text-white/35 text-xs">Browse &amp; Buy</span>
+                  <span className="text-white/35 text-xs">{t("browseAndBuy")}</span>
                 </div>
 
                 {/* Warm cream bookshelf */}
@@ -820,10 +765,10 @@ export default function DiscoverClient({
 
                 {/* Cream CTA footer */}
                 <div className="flex items-center justify-between px-5 py-3" style={{ background: "#f5ead5" }}>
-                  <span className="text-sm font-medium" style={{ color: "#5c4535" }}>Books available for purchase</span>
+                  <span className="text-sm font-medium" style={{ color: "#5c4535" }}>{t("booksAvailableForPurchase")}</span>
                   <span className="flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold text-gray-900 group-hover:gap-2 transition-all"
                     style={{ background: "#f5b731" }}>
-                    Visit Store <ArrowRight className="w-3.5 h-3.5" />
+                    {t("visitStore")} <ArrowRight className="w-3.5 h-3.5" />
                   </span>
                 </div>
 
@@ -833,133 +778,92 @@ export default function DiscoverClient({
         )}
 
         {/* ── Catalog ── */}
-        <main id="catalog" className={`${cx} py-6 min-h-[60vh] w-full`}>
-          <div id="catalog-filters" className="flex flex-wrap items-center gap-3 mb-6 pb-4 border-b border-gray-200 min-w-0">
-            {/* Sort */}
-            <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}
-              className="px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium">
-              <option value="barcode">{t("sortNumber")}</option>
-              <option value="title">{t("sortTitleAZ")}</option>
-              <option value="title_z">{t("sortTitleZA")}</option>
-              <option value="popular">{t("sortPopular")}</option>
-              <option value="newest">{t("sortNewest")}</option>
-              <option value="year">{t("sortYearDesc")}</option>
-              <option value="avail">{t("sortAvailableFirst")}</option>
-            </select>
+        <main id="catalog" className={`${cx} scroll-mt-14 pb-12 pt-14 min-h-[60vh] w-full`}>
+          <div id="catalog-filters" className="mb-7">
+            <div className="mb-4 flex items-baseline gap-3">
+              <h2 className="text-2xl font-bold leading-tight text-gray-900">{hasFilters ? t("results") : t("allBooks")}</h2>
+              {!loading && <span aria-live="polite" className="text-sm tabular-nums text-gray-500">{total.toLocaleString()}</span>}
+            </div>
 
-            {/* Category */}
-            <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}
-              className="px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 max-w-[180px] truncate">
-              <option value="">{t("allCategories")}</option>
-              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+            {/* One scrolling row on phones, wrapping from sm up */}
+            <div className="scrollbar-hide -mx-4 flex items-center gap-2.5 overflow-x-auto px-4 py-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
+              <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} aria-label={t("sortLabel")} className="opac-select h-11 flex-shrink-0 rounded-lg border border-gray-300 bg-white pl-3 text-sm text-gray-800 font-semibold">
+                <option value="barcode">{t("sortNumber")}</option>
+                <option value="title">{t("sortTitleAZ")}</option>
+                <option value="title_z">{t("sortTitleZA")}</option>
+                <option value="popular">{t("sortPopular")}</option>
+                <option value="newest">{t("sortNewest")}</option>
+                <option value="year">{t("sortYearDesc")}</option>
+                <option value="avail">{t("sortAvailableFirst")}</option>
+              </select>
 
-            {/* Material type */}
-            <select value={materialType} onChange={(e) => setMaterialType(e.target.value)}
-              className="px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
-              <option value="">{t("allTypes")}</option>
-              {MATERIAL_TYPE_KEYS.map((mt) => (
-                <option key={mt} value={mt}>{tb(MAT_KEY[mt] as Parameters<typeof tb>[0])}</option>
-              ))}
-            </select>
+              <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} aria-label={t("category")} className="opac-select h-11 flex-shrink-0 rounded-lg border border-gray-300 bg-white pl-3 text-sm text-gray-800 max-w-[220px] truncate">
+                <option value="">{t("allCategories")}</option>
+                {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
 
-            {/* Audience level */}
-            <select value={audienceLevel} onChange={(e) => setAudienceLevel(e.target.value)}
-              className="px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
-              <option value="">{t("audienceAll")}</option>
-              <option value="CHILDREN">{audienceLabels["CHILDREN"] ?? "Children"}</option>
-              <option value="YOUTH">{audienceLabels["YOUTH"] ?? "Youth"}</option>
-              <option value="ADULTS">{audienceLabels["ADULTS"] ?? "Adults"}</option>
-            </select>
+              <select value={materialType} onChange={(e) => setMaterialType(e.target.value)} aria-label={t("allTypes")} className="opac-select h-11 flex-shrink-0 rounded-lg border border-gray-300 bg-white pl-3 text-sm text-gray-800">
+                <option value="">{t("allTypes")}</option>
+                {MATERIAL_TYPE_KEYS.map((mt) => (
+                  <option key={mt} value={mt}>{tb(MAT_KEY[mt] as Parameters<typeof tb>[0])}</option>
+                ))}
+              </select>
 
-            {/* Available only */}
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" checked={availableOnly} onChange={(e) => setAvailableOnly(e.target.checked)}
-                className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
-              <span className="text-sm text-gray-700">{t("availableOnly")}</span>
-            </label>
+              <select value={audienceLevel} onChange={(e) => setAudienceLevel(e.target.value)} aria-label={t("audienceAll")} className="opac-select h-11 flex-shrink-0 rounded-lg border border-gray-300 bg-white pl-3 text-sm text-gray-800">
+                <option value="">{t("audienceAll")}</option>
+                <option value="CHILDREN">{audienceLabels["CHILDREN"] ?? "Children"}</option>
+                <option value="YOUTH">{audienceLabels["YOUTH"] ?? "Youth"}</option>
+                <option value="ADULTS">{audienceLabels["ADULTS"] ?? "Adults"}</option>
+              </select>
 
-            {/* Clear filters */}
-            {(query || categoryId || materialType || audienceLevel || availableOnly) && (
-              <button onClick={() => { setQuery(""); setCategoryId(""); setMaterialType(""); setAudienceLevel(""); setAvailableOnly(false); }}
-                className="flex items-center gap-1 text-xs text-gray-500 hover:text-gray-700 px-2.5 py-1.5 rounded-lg border border-gray-200 hover:border-gray-300 transition-colors">
-                <X className="w-3 h-3" /> {t("clearFilters")}
-              </button>
-            )}
+              <label className="flex h-11 flex-shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-gray-300 bg-white px-3">
+                <input type="checkbox" checked={availableOnly} onChange={(e) => setAvailableOnly(e.target.checked)}
+                  className="h-4 w-4" style={{ accentColor: theme.accentHex }} />
+                <span className="whitespace-nowrap text-sm text-gray-800">{t("availableOnly")}</span>
+              </label>
 
-            <span className="ml-auto text-sm text-gray-400">{total} {t("allBooks").toLowerCase()}</span>
+              {hasFilters && (
+                <button onClick={clearFilters}
+                  className="flex h-11 flex-shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-semibold text-gray-700 hover:underline underline-offset-4">
+                  <X className="h-4 w-4" /> {t("clearFilters")}
+                </button>
+              )}
+            </div>
           </div>
 
           {loading ? (
-            <div className={`grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 ${fullWidth ? "xl:grid-cols-7 2xl:grid-cols-9" : ""}`}>
-              {Array.from({ length: 10 }).map((_, i) => (
-                <div key={i} className="animate-pulse flex flex-col">
-                  <div className="w-full aspect-[2/3] bg-gray-200 rounded-2xl flex-shrink-0" />
-                  <div className="mt-2.5 h-[52px]">
-                    <div className="h-3.5 bg-gray-200 rounded-full w-4/5 mb-1.5" />
-                    <div className="h-3 bg-gray-100 rounded-full w-3/5" />
-                  </div>
+            <div className={`grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-x-5 gap-y-8 ${fullWidth ? "xl:grid-cols-8 2xl:grid-cols-10" : ""}`}>
+              {Array.from({ length: 12 }).map((_, i) => (
+                <div key={i} className="animate-pulse">
+                  <div className="aspect-[2/3] w-full rounded-l-[3px] rounded-r-lg bg-gray-200" />
+                  <div className="mt-3 h-3.5 w-4/5 rounded bg-gray-200" />
+                  <div className="mt-2 h-3 w-3/5 rounded bg-gray-200" />
                 </div>
               ))}
             </div>
           ) : books.length === 0 ? (
-            <div className="text-center py-20">
-              <BookOpen className="w-12 h-12 text-gray-300 mx-auto mb-3" />
-              <p className="text-gray-400">{t("noResults")}</p>
+            <div className="rounded-xl border border-dashed border-gray-300 px-6 py-16 text-center">
+              <p className="text-base font-semibold text-gray-900">{t("noResults")}</p>
+              <div className="mt-5 flex flex-wrap justify-center gap-3">
+                {hasFilters && (
+                  <button onClick={clearFilters} className={`h-11 rounded-lg px-5 text-sm font-semibold text-white transition-colors ${theme.btnPrimary}`}>
+                    {t("clearFilters")}
+                  </button>
+                )}
+                <button onClick={openReqModal} className="h-11 rounded-lg border border-gray-300 bg-white px-5 text-sm font-semibold text-gray-800 transition-colors hover:border-gray-500">
+                  {t("requestABook")}
+                </button>
+              </div>
             </div>
           ) : (
-            <div className={`grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5 ${fullWidth ? "xl:grid-cols-7 2xl:grid-cols-9" : ""}`}>
+            <div className={`grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-x-5 gap-y-8 ${fullWidth ? "xl:grid-cols-8 2xl:grid-cols-10" : ""}`}>
               {books.map((book) => (
-                <div key={book.id} className="group cursor-pointer flex flex-col" onClick={() => setSelected(book)}>
-                  {/* ── Cover — fixed aspect, all identical ── */}
-                  <div className="relative w-full aspect-[2/3] rounded-2xl overflow-hidden bg-gray-100
-                    group-hover:-translate-y-1.5
-                    transition-all duration-300 ease-out flex-shrink-0"
-                    style={coverFrame !== "none" ? coverFrameStyle(coverFrame) : undefined}>
-                    <BookCover coverImage={book.coverImage} title={book.title} author={book.author?.name} style={coverStyle} />
-
-                    {/* Availability dot — top right only */}
-                    <div className={`absolute top-2.5 right-2.5 w-3 h-3 rounded-full border-2 border-white shadow-sm
-                      ${book.availableCopies > 0 ? "bg-emerald-400" : "bg-red-400"}`} />
-
-                    {/* Bottom bar — rating only, clears hardcover text */}
-                    {(book.avgRating || (book.ratingCount ?? 0) > 0) && (
-                      <div className="absolute bottom-0 left-0 right-0 flex items-center justify-end px-2 py-1.5
-                        bg-gradient-to-t from-black/70 via-black/35 to-transparent">
-                        <span className="flex items-center gap-0.5 text-[11px] font-semibold text-white">
-                          <span className="text-amber-400">★</span>
-                          {book.avgRating?.toFixed(1)}
-                        </span>
-                      </div>
-                    )}
-
-                    <div className="absolute inset-x-0 bottom-0 p-2.5
-                      translate-y-full group-hover:translate-y-0 transition-transform duration-200">
-                      <button
-                        onClick={(e) => { e.stopPropagation(); handleReserve(book.id); }}
-                        disabled={status === "loading" || reserving === book.id || basket.has(book.id)}
-                        className={`w-full flex items-center justify-center gap-1.5 text-xs py-2 rounded-xl font-semibold transition-colors shadow-lg
-                          ${basket.has(book.id) ? "bg-emerald-500 text-white" : "bg-white text-gray-900 hover:bg-gray-50"}
-                          disabled:opacity-70`}>
-                        {basket.has(book.id)
-                          ? <><CheckCircle className="w-3.5 h-3.5" />{t("alreadyInBasketBtn")}</>
-                          : reserving === book.id
-                            ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            : <><ShoppingCart className="w-3.5 h-3.5" />{t("reserve")}</>}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* ── Text — fixed height so all cards align ── */}
-                  <div className="mt-2.5 h-[52px] flex flex-col justify-start overflow-hidden">
-                    <p className="text-sm font-semibold text-gray-900 line-clamp-2 leading-snug">
-                      {book.title}
-                    </p>
-                    <p className="text-xs text-gray-400 truncate mt-0.5">
-                      {allAuthors(book) || " "}
-                    </p>
-                  </div>
-                </div>
+                <BookCard key={book.id} book={book} authors={allAuthors(book)} coverStyle={coverStyle} coverFrame={coverFrame}
+                  onOpen={() => setSelected(book)}
+                  reserve={{
+                    inBasket: basket.has(book.id), busy: reserving === book.id,
+                    disabled: status === "loading", onReserve: () => handleReserve(book.id),
+                  }} />
               ))}
             </div>
           )}
@@ -991,11 +895,11 @@ export default function DiscoverClient({
           )}
 
           {/* CTA */}
-          <div className="mt-12">
-            <div className={`${theme.ctaBg} rounded-2xl p-6 flex flex-col sm:flex-row items-center justify-between gap-4`}>
+          <div className="mt-14">
+            <div className={`${theme.ctaBg} rounded-xl p-6 sm:p-8 flex flex-col sm:flex-row items-center justify-between gap-4`}>
               <div>
-                <h3 className="text-white font-semibold text-base">{t("ctaTitle")}</h3>
-                <p className="text-blue-200 text-sm mt-0.5">{t("ctaSubtitle")}</p>
+                <h3 className="text-white font-bold text-lg">{t("ctaTitle")}</h3>
+                <p className="text-white/75 text-sm mt-1">{t("ctaSubtitle")}</p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <button onClick={openReqModal}
@@ -1013,17 +917,15 @@ export default function DiscoverClient({
 
         {/* ── Book Detail Modal ── */}
         {selected && (
-          <div className="animate-modal-backdrop fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50" onClick={() => setSelected(null)}>
-            <div role="dialog" aria-modal="true" aria-label={selected.title} className="animate-modal-in bg-white rounded-2xl max-w-xl w-full max-h-[90dvh] overflow-y-auto shadow-2xl" onClick={(e) => e.stopPropagation()}>
-              <div className="flex gap-4 p-5">
-                <div className="flex-shrink-0 w-28 aspect-[2/3] rounded-xl overflow-hidden shadow-md bg-gray-100">
-                  <BookCover coverImage={selected.coverImage} title={selected.title} author={selected.author?.name} style={coverStyle} />
-                </div>
+          <div className="animate-modal-backdrop fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-[55]" onClick={() => setSelected(null)}>
+            <div role="dialog" aria-modal="true" aria-label={selected.title} className="animate-modal-in bg-white rounded-2xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex gap-4 p-5 sm:gap-7 sm:p-7">
+                <CoverFrame book={selected} coverStyle={coverStyle} coverFrame={coverFrame} className="w-28 flex-shrink-0 self-start sm:w-44" />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div>
-                      <h2 className="text-base font-bold text-gray-900 leading-tight">{selected.title}</h2>
-                      {selected.subtitle && <p className="text-xs text-gray-500 mt-0.5">{selected.subtitle}</p>}
+                      <h2 className="text-lg sm:text-2xl font-bold text-gray-900 leading-snug">{selected.title}</h2>
+                      {selected.subtitle && <p className="text-sm text-gray-500 mt-0.5">{selected.subtitle}</p>}
                       <div className="flex flex-wrap gap-1 mt-1.5">
                         {selected.materialType && selected.materialType !== "BOOK" && (
                           <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${MAT_CLS[selected.materialType] ?? "bg-gray-100 text-gray-600"}`}>
@@ -1057,21 +959,21 @@ export default function DiscoverClient({
                       </button>
                     </div>
                   </div>
-                  <div className="space-y-1 text-xs">
-                    {allAuthors(selected) && <div className="flex gap-2"><span className="text-gray-400 w-16 shrink-0">{t("author")}</span><span className="text-gray-700">{allAuthors(selected)}</span></div>}
-                    {selected.isbn && <div className="flex gap-2"><span className="text-gray-400 w-16 shrink-0">{t("isbn")}</span><span className="text-gray-700 font-mono">{selected.isbn}</span></div>}
-                    {selected.category && <div className="flex gap-2"><span className="text-gray-400 w-16 shrink-0">{t("category")}</span><span className="text-gray-700">{selected.category.name}</span></div>}
-                    {selected.publishYear && <div className="flex gap-2"><span className="text-gray-400 w-16 shrink-0">{t("year")}</span><span className="text-gray-700">{selected.publishYear}</span></div>}
+                  <div className="mt-3 space-y-1.5 text-sm">
+                    {allAuthors(selected) && <div className="flex gap-2"><span className="text-gray-500 w-20 shrink-0">{t("author")}</span><span className="text-gray-700">{allAuthors(selected)}</span></div>}
+                    {selected.isbn && <div className="flex gap-2"><span className="text-gray-500 w-20 shrink-0">{t("isbn")}</span><span className="text-gray-700 font-mono">{selected.isbn}</span></div>}
+                    {selected.category && <div className="flex gap-2"><span className="text-gray-500 w-20 shrink-0">{t("category")}</span><span className="text-gray-700">{selected.category.name}</span></div>}
+                    {selected.publishYear && <div className="flex gap-2"><span className="text-gray-500 w-20 shrink-0">{t("year")}</span><span className="text-gray-700">{selected.publishYear}</span></div>}
                     {(selected.shelfLocation?.name || selected.location || selected.callNumber) && (
                       <div className="flex gap-2">
-                        <span className="text-gray-400 w-16 shrink-0">{t("shelf")}</span>
+                        <span className="text-gray-500 w-20 shrink-0">{t("shelf")}</span>
                         <span className="text-gray-700 font-medium">
                           {[selected.shelfLocation?.name || selected.location, selected.callNumber].filter(Boolean).join(" · ")}
                         </span>
                       </div>
                     )}
                     <div className="flex gap-2">
-                      <span className="text-gray-400 w-16 shrink-0">{t("copies")}</span>
+                      <span className="text-gray-500 w-20 shrink-0">{t("copies")}</span>
                       <span className={`font-semibold ${selected.availableCopies > 0 ? "text-green-600" : "text-red-500"}`}>
                         {selected.availableCopies}/{selected.totalCopies}
                       </span>
@@ -1080,19 +982,81 @@ export default function DiscoverClient({
                 </div>
               </div>
 
+              {/* Availability */}
+              <div key={availability === null ? "loading" : "loaded"} className="px-5 pb-3 sm:px-7 animate-fade-in">
+                {selected.referenceOnly ? (
+                  <div className="rounded-xl px-4 py-3 text-sm bg-amber-50 border border-amber-200 text-amber-800">
+                    <p className="font-semibold">{t("inLibraryUseOnly")}</p>
+                    <p className="text-xs mt-1 opacity-85">{t("referenceOnlyDesc")}</p>
+                  </div>
+                ) : selected.totalCopies === 0 ? (
+                  <div className="rounded-xl px-4 py-3 text-sm bg-gray-50 border border-gray-200 text-gray-500">
+                    <p className="font-semibold">{t("noCopiesMsg")}</p>
+                  </div>
+                ) : availability === null ? (
+                  <div className="rounded-xl px-4 py-3 bg-gray-50 border border-gray-100 animate-pulse h-12" />
+                ) : availability ? (
+                  availability.totalCopies === 0 ? null : (
+                  <div className={`rounded-xl px-4 py-3 text-sm border ${
+                    availability.availableNow > 0 ? "bg-green-50 border-green-200 text-green-800"
+                      : availability.queueFull ? "bg-red-50 border-red-200 text-red-700"
+                      : "bg-amber-50 border-amber-200 text-amber-800"
+                  }`}>
+                    {availability.availableNow > 0
+                      ? <p className="flex items-center gap-2 font-semibold"><CheckCircle className="h-4 w-4 flex-shrink-0" />{t("availableNowMsg", { count: availability.availableNow })}</p>
+                      : availability.queueFull
+                        ? <p className="flex items-center gap-2 font-semibold"><Ban className="h-4 w-4 flex-shrink-0" />{t("queueFullMsg", { waiting: availability.inQueue + availability.onHoldShelf, max: availability.queueCapacity })}</p>
+                        : <p className="flex items-center gap-2 font-semibold"><Clock className="h-4 w-4 flex-shrink-0" />{t("allCopiesOut", { pos: availability.nextPosition, ahead: availability.inQueue + availability.onHoldShelf })}</p>
+                    }
+                    <p className="text-xs mt-1 opacity-85">
+                      {t("availabilityStats", { total: availability.totalCopies, borrowed: availability.borrowed ?? 0, onHoldShelf: availability.onHoldShelf, inQueue: availability.inQueue })}
+                    </p>
+                  </div>
+                  )
+                ) : null}
+              </div>
+
+              {/* Always render button area so modal height stays stable while availability loads */}
+              {selected.totalCopies !== 0 && (
+              <div className="px-5 pb-6 sm:px-7">
+                {availability === null ? (
+                  <div className="w-full h-12 rounded-xl bg-gray-100 animate-pulse" />
+                ) : (
+                <button
+                  onClick={() => {
+                    handleReserve(selected.id);
+                    // Closing rewrites the address, which would cancel the move to the sign-in page
+                    if (status === "authenticated") setSelected(null);
+                  }}
+                  disabled={basket.has(selected.id) || !!selected.referenceOnly || queueClosed}
+                  className={`w-full flex items-center justify-center gap-2 h-12 rounded-xl text-sm font-semibold transition-colors ${
+                    basket.has(selected.id) ? "bg-green-100 text-green-700"
+                      : selected.referenceOnly ? "bg-amber-100 text-amber-700 cursor-not-allowed"
+                      : queueClosed ? "bg-gray-100 text-gray-400 cursor-not-allowed"
+                      : `${theme.btnPrimary} text-white`
+                  }`}>
+                  {basket.has(selected.id) ? <><CheckCircle className="w-4 h-4" /> {t("alreadyInBasketBtn")}</>
+                    : selected.referenceOnly ? <><BookOpen className="w-4 h-4" /> {t("referenceOnlyBtn")}</>
+                    : queueClosed ? <>{t("queueFullBtn")}</>
+                    : <><ShoppingCart className="w-4 h-4" /> {t("reserve")}</>}
+                </button>
+                )}
+              </div>
+              )}
+
               {selected.description && (
-                <p className="px-5 pb-3 text-xs text-gray-500 leading-relaxed line-clamp-3">{selected.description}</p>
+                <p className="whitespace-pre-line border-t border-gray-100 px-5 py-5 text-sm leading-relaxed text-gray-700 sm:px-7">{selected.description}</p>
               )}
 
               {/* Rating */}
-              <div className="px-5 pb-3 border-t border-gray-100 pt-3">
+              <div className="border-t border-gray-100 px-5 py-5 sm:px-7">
                 <div className="flex items-center gap-2 mb-2">
                   <StarDisplay avg={ratingData?.avg ?? selected.avgRating ?? null} count={ratingData?.count ?? selected.ratingCount ?? 0} size="sm" />
-                  {!ratingData && !selected.avgRating && <span className="text-xs text-gray-400">{trt("noRatings")}</span>}
+                  {!ratingData && !selected.avgRating && <span className="text-sm text-gray-500">{trt("noRatings")}</span>}
                 </div>
                 {status === "authenticated" ? (
                   <div className="bg-gray-50 rounded-xl p-3 space-y-2">
-                    <p className="text-xs font-semibold text-gray-600">{trt("rateThisBook")}</p>
+                    <p className="text-sm font-semibold text-gray-700">{trt("rateThisBook")}</p>
                     <StarInput value={ratingScore} onChange={setRatingScore} size="md" disabled={ratingLoading} />
                     {ratingScore > 0 && (
                       <textarea rows={2} value={ratingReview} onChange={(e) => setRatingReview(e.target.value)}
@@ -1114,69 +1078,11 @@ export default function DiscoverClient({
                     </div>
                   </div>
                 ) : (
-                  <button onClick={() => router.push(`/${locale}/member/login`)} className="text-xs text-blue-600 hover:underline">
+                  <button onClick={() => router.push(`/${locale}/member/login`)} className="text-sm font-semibold text-gray-800 underline underline-offset-4">
                     {trt("loginToRate")}
                   </button>
                 )}
               </div>
-
-              {/* Availability */}
-              <div key={availability === null ? "loading" : "loaded"} className="px-5 pb-3 animate-fade-in">
-                {selected.referenceOnly ? (
-                  <div className="rounded-xl px-4 py-3 text-xs bg-amber-50 border border-amber-200 text-amber-800">
-                    <p className="font-semibold">📖 {t("inLibraryUseOnly")}</p>
-                    <p className="text-[11px] mt-0.5 opacity-80">{t("referenceOnlyDesc")}</p>
-                  </div>
-                ) : selected.totalCopies === 0 ? (
-                  <div className="rounded-xl px-4 py-3 text-xs bg-gray-50 border border-gray-200 text-gray-500">
-                    <p className="font-semibold">📭 {t("noCopiesMsg")}</p>
-                  </div>
-                ) : availability === null ? (
-                  <div className="rounded-xl px-4 py-3 bg-gray-50 border border-gray-100 animate-pulse h-12" />
-                ) : availability ? (
-                  availability.totalCopies === 0 ? null : (
-                  <div className={`rounded-xl px-4 py-3 text-xs border ${
-                    availability.availableNow > 0 ? "bg-green-50 border-green-200 text-green-800"
-                      : availability.queueFull ? "bg-red-50 border-red-200 text-red-700"
-                      : "bg-amber-50 border-amber-200 text-amber-800"
-                  }`}>
-                    {availability.availableNow > 0
-                      ? <p className="font-semibold">✓ {t("availableNowMsg", { count: availability.availableNow })}</p>
-                      : availability.queueFull
-                        ? <p className="font-semibold">✕ {t("queueFullMsg", { waiting: availability.inQueue + availability.onHoldShelf, max: availability.queueCapacity })}</p>
-                        : <p className="font-semibold">{t("allCopiesOut", { pos: availability.nextPosition, ahead: availability.inQueue + availability.onHoldShelf })}</p>
-                    }
-                    <p className="text-[11px] mt-0.5 opacity-80">
-                      {t("availabilityStats", { total: availability.totalCopies, borrowed: availability.borrowed ?? 0, onHoldShelf: availability.onHoldShelf, inQueue: availability.inQueue })}
-                    </p>
-                  </div>
-                  )
-                ) : null}
-              </div>
-
-              {/* Always render button area so modal height stays stable while availability loads */}
-              {selected.totalCopies !== 0 && (
-              <div className="px-5 pb-5">
-                {availability === null ? (
-                  <div className="w-full h-10 rounded-xl bg-gray-100 animate-pulse" />
-                ) : (
-                <button
-                  onClick={() => { handleReserve(selected.id); setSelected(null); }}
-                  disabled={basket.has(selected.id) || !!selected.referenceOnly || (availability.queueFull && availability.availableNow === 0)}
-                  className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-medium transition-colors ${
-                    basket.has(selected.id) ? "bg-green-100 text-green-700"
-                      : selected.referenceOnly ? "bg-amber-100 text-amber-700 cursor-not-allowed"
-                      : availability.queueFull && availability.availableNow === 0 ? "bg-gray-100 text-gray-400 cursor-not-allowed"
-                      : `${theme.btnPrimary} text-white`
-                  }`}>
-                  {basket.has(selected.id) ? <><CheckCircle className="w-4 h-4" /> {t("alreadyInBasketBtn")}</>
-                    : selected.referenceOnly ? <>📖 {t("referenceOnlyBtn")}</>
-                    : availability.queueFull && availability.availableNow === 0 ? <>{t("queueFullBtn")}</>
-                    : <><ShoppingCart className="w-4 h-4" /> {t("reserve")}</>}
-                </button>
-                )}
-              </div>
-              )}
 
               <SimilarBooks<Book> key={selected.id} bookId={selected.id} coverStyle={coverStyle} onSelect={setSelected} />
             </div>
@@ -1185,7 +1091,7 @@ export default function DiscoverClient({
 
         {/* ── Book Request Modal ── */}
         {reqOpen && (
-          <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50" onClick={() => setReqOpen(false)}>
+          <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-[55]" onClick={() => setReqOpen(false)}>
             <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between mb-5">
                 <h2 className="text-lg font-bold text-gray-900">{tr("requestBook")}</h2>
