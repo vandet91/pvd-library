@@ -8,6 +8,7 @@ export const LATE_FINE_INCLUDE = {
 } as const;
 
 interface FinableLoan {
+  loanType: string;
   dueDate:  Date;
   branchId: string | null;
   member:   { memberType: string };
@@ -20,6 +21,7 @@ interface FinableLoan {
  * The only place late fines are worked out: returns, reminders, the fine reset and the database
  * cleanup all use it, so they always agree. The daily rate comes from the matching circulation
  * rule, else from Settings, and is 0 while fines are turned off. Closed days aren't counted.
+ * Books read in the library (IN_LIBRARY) can be late but are never fined.
  */
 export async function lateFine(loan: FinableLoan, returnDate: Date): Promise<{ daysLate: number; amount: number }> {
   const rule = await resolveCirculationRule({
@@ -27,5 +29,5 @@ export async function lateFine(loan: FinableLoan, returnDate: Date): Promise<{ d
     materialType: loan.book.materialType,
     branchId:     loan.branchId,
   });
-  return calculateFineWithCalendar(loan.dueDate, returnDate, rule.finePerDay);
+  return calculateFineWithCalendar(loan.dueDate, returnDate, loan.loanType === "IN_LIBRARY" ? 0 : rule.finePerDay);
 }

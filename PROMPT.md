@@ -716,7 +716,7 @@ Public book catalog:
 - Loan days, limits, renewals and fine rate come from the matching Circulation Rule, else Settings
 - Renewal: `lib/loan-renewal.ts`. Refused when overdue, in-library, lost, returned or at the limit. Online renewal (`MEMBER_SELF_RENEW`, off by default) also refuses restricted accounts and books someone is waiting for
 - Overdue detection runs on loan fetch (compares dueDate to now)
-- Fine auto-created on return: fine rate × open days late (closed days are skipped)
+- Fine auto-created on return: fine rate × open days late (closed days are skipped). IN_LIBRARY loans are never fined
 - Late fines are only worked out in `lib/late-fines.ts`; returns, overdue reminders, the fine reset and the database cleanup all use it
 
 ---
